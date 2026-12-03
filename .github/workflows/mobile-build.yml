@@ -105,20 +105,20 @@ jobs:
             store: '0'
             hooks: '1'
             artifact: ios-sim-app
-            zip: NutAI-0.1.9-simulator-arm64.zip
+            zip: NutAI-0.1.10-simulator-arm64.zip
           - name: optional
             gate: optional
             store: '0'
             hooks: '1'
             artifact: ios-sim-app-optional
-            zip: NutAI-0.1.9-optional-simulator-arm64.zip
+            zip: NutAI-0.1.10-optional-simulator-arm64.zip
           # The App Store build, for the simulator. Blind tests use this one.
           - name: store
             gate: required
             store: '1'
             hooks: '0'
             artifact: ios-sim-app-store
-            zip: NutAI-0.1.9-store-simulator-arm64.zip
+            zip: NutAI-0.1.10-store-simulator-arm64.zip
     env:
       PUBLIK_TEST_HOOKS: ${{ matrix.hooks }}
       EXPO_PUBLIC_PUBLIK_TEST_HOOKS: ${{ matrix.hooks }}
@@ -193,7 +193,7 @@ jobs:
             const f = JSON.parse(require("fs").readFileSync(0, "utf8"))
             console.log("UIDeviceFamily =", JSON.stringify(f))
             if (JSON.stringify(f) !== "[1]") process.exit(1)'
-          test "$(plutil -extract CFBundleShortVersionString raw -o - "$P")" = 0.1.9
+          test "$(plutil -extract CFBundleShortVersionString raw -o - "$P")" = 0.1.10
           test "$(plutil -extract CFBundleVersion raw -o - "$P")" = "$APP_BUILD_NUMBER"
           # The label under the icon is the short name; the App Store and in-app name is "publik Nut AI".
           test "$(plutil -extract CFBundleDisplayName raw -o - "$P")" = "Nut AI"
@@ -261,7 +261,7 @@ jobs:
             kill "$PID" 2>/dev/null || true
             echo "attempt $attempt:"
             grep 'publik self-test:' "$LOG" || { echo "No self-test line. Log:"; cat "$LOG"; }
-            if grep -q 'publik self-test: ok nut-ai 0.1.9' "$LOG"; then ok=1; break; fi
+            if grep -q 'publik self-test: ok nut-ai 0.1.10' "$LOG"; then ok=1; break; fi
             grep -q 'not reachable' "$LOG" || break
             sleep 15
           done
@@ -332,6 +332,111 @@ jobs:
           grep -q 'publik storefront: unknown (simulator) · purchase links: off' "$LOG" || { echo "No purchase-rule line. Log:"; tail -50 "$LOG"; exit 1; }
           grep -qF 'To get a plan, search for "publik" on Google.' "$LOG"
           if grep -q 'purchase links: on' "$LOG"; then echo "Purchase links are on in the App Store build on a simulator"; exit 1; fi
+
+  # App Store 1.4.1 proof (Dec 2026): screenshots of the Sources links beside
+  # the health numbers, the Sources page, a source that opens, and Profile
+  # (Sources, Cancel plan), on an iPhone and on an iPad Air 11-inch (M4), the
+  # review device. The app is iPhone-only (UIDeviceFamily [1]), so the iPad
+  # shows it in iPhone compatibility mode, as App Review sees it. The test
+  # build (ios-sim-app) runs against the fake publik ("plan" wallet) with the
+  # demo profile (src/demo-profile.ts); Maestro taps (apps/mobile/e2e/
+  # ui-proof.yaml). Manual runs only (workflow_dispatch).
+  ui-proof:
+    name: ui-proof (${{ matrix.device }})
+    if: github.event_name == 'workflow_dispatch'
+    needs: ios-sim
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iphone, ipad]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-sim-app
+          path: ${{ runner.temp }}/app-zip
+      - name: Unzip the test app
+        run: |
+          mkdir -p "$RUNNER_TEMP/app"
+          ditto -x -k "$RUNNER_TEMP"/app-zip/*.zip "$RUNNER_TEMP/app"
+          APP=$(find "$RUNNER_TEMP/app" -maxdepth 2 -name 'NutAI.app' -type d -print -quit)
+          test -n "$APP"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+      - name: Install Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Create and boot the simulator
+        run: |
+          WANT='${{ matrix.device }}'
+          # The newest iOS runtime that has the wanted device type. iPad: the
+          # iPad Air 11-inch (M4), else the M3 (the log says which).
+          read -r TYPE RT NAME < <(
+            { xcrun simctl list runtimes available -j; echo '@@'; xcrun simctl list devicetypes -j; } | WANT="$WANT" node -e '
+              const [a, b] = require("fs").readFileSync(0, "utf8").split("@@")
+              const runtimes = JSON.parse(a).runtimes.filter((r) => r.platform === "iOS" && r.isAvailable)
+                .sort((x, y) => y.version.localeCompare(x.version, undefined, { numeric: true }))
+              const types = JSON.parse(b).devicetypes
+              const prefs = process.env.WANT === "ipad"
+                ? ["iPad Air 11-inch (M4)", "iPad Air 11-inch (M3)"]
+                : ["iPhone 17 Pro", "iPhone 16 Pro", "iPhone 17", "iPhone 16"]
+              for (const name of prefs) {
+                const t = types.find((d) => d.name === name)
+                if (!t) continue
+                const r = runtimes.find((x) => !x.supportedDeviceTypes || x.supportedDeviceTypes.some((s) => s.identifier === t.identifier))
+                if (r) { console.log(t.identifier, r.identifier, name.replace(/ /g, "_")); process.exit(0) }
+              }
+              console.error("No wanted device type. iPads/iPhones here:", types.filter((d) => /iPad Air|iPhone 1[67]/.test(d.name)).map((d) => d.name).join(", "))
+              process.exit(1)')
+          echo "device type: $NAME ($TYPE), runtime: $RT"
+          UDID=$(xcrun simctl create "proof-$WANT" "$TYPE" "$RT")
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          echo "DEVICE_NAME=$NAME" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/proof"
+          echo "$NAME $RT" > "$RUNNER_TEMP/proof/device.txt"
+      - name: Start the app (fake publik with a plan, demo profile)
+        run: |
+          node apps/mobile/scripts/fake-publik.mjs 8787 plan > "$RUNNER_TEMP/proof/fake-publik.log" 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf -o /dev/null http://127.0.0.1:8787/api/v1/wallet && break
+            sleep 1
+          done
+          SIMCTL_CHILD_PUBLIK_API_BASE_URL=http://127.0.0.1:8787/api/v1 SIMCTL_CHILD_PUBLIK_DEMO_PROFILE=1 \
+            xcrun simctl launch --terminate-running-process "$UDID" com.nutai.app
+      - name: Tap through the Sources path (Maestro)
+        working-directory: ${{ runner.temp }}/proof
+        run: |
+          maestro --device "$UDID" test "$GITHUB_WORKSPACE/apps/mobile/e2e/ui-proof.yaml" 2>&1 | tee maestro.log
+      - name: Deep-link screenshots (also when Maestro failed)
+        if: always() && env.UDID != ''
+        run: |
+          cd "$RUNNER_TEMP/proof"
+          for s in plan home progress profile exercise; do
+            xcrun simctl openurl "$UDID" "nutai://sources?for=$s" || true
+            sleep 4
+            xcrun simctl io "$UDID" screenshot "20-deeplink-sources-for-$s.png" || true
+          done
+          ls -l
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-proof-${{ matrix.device }}
+          path: |
+            ${{ runner.temp }}/proof
+            ~/.maestro/tests
+          if-no-files-found: warn
 
   android-apk:
     runs-on: ubuntu-latest
@@ -404,13 +509,13 @@ jobs:
         run: |
           ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon --stacktrace
           mkdir -p "$RUNNER_TEMP/out"
-          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/nut-ai-0.1.9-test.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/nut-ai-0.1.10-test.apk"
           # The food database is inside the APK (blind test round 1, B2).
-          unzip -l "$RUNNER_TEMP/out/nut-ai-0.1.9-test.apk" | awk '$4 ~ /nutrition|\.db$/ && $1 > 1000000 { print; ok = 1 } END { exit !ok }'
+          unzip -l "$RUNNER_TEMP/out/nut-ai-0.1.10-test.apk" | awk '$4 ~ /nutrition|\.db$/ && $1 > 1000000 { print; ok = 1 } END { exit !ok }'
       - uses: actions/upload-artifact@v4
         with:
           name: android-debug-apk
-          path: ${{ runner.temp }}/out/nut-ai-0.1.9-test.apk
+          path: ${{ runner.temp }}/out/nut-ai-0.1.10-test.apk
           if-no-files-found: error
       - name: Keys stay out of Android backups (merged manifest)
         working-directory: apps/mobile/android
@@ -422,10 +527,10 @@ jobs:
           R=$(find app/build/intermediates -name 'secure_store_backup_rules.xml' -print -quit)
           if [ -n "$R" ]; then echo "== $R"; cat "$R"; fi
           grep -q 'android:fullBackupContent=' "$M"
-          grep -q 'android:versionName="0.1.9"' "$M"
+          grep -q 'android:versionName="0.1.10"' "$M"
       - name: The app token in the APK came from the build input (never printed)
         run: |
-          unzip -p "$RUNNER_TEMP/out/nut-ai-0.1.9-test.apk" assets/app.config > "$RUNNER_TEMP/app.config.json"
+          unzip -p "$RUNNER_TEMP/out/nut-ai-0.1.10-test.apk" assets/app.config > "$RUNNER_TEMP/app.config.json"
           node -e '
             const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
             const t = c.extra && c.extra.publikAppToken
