@@ -351,7 +351,9 @@ jobs:
   # (workflow_dispatch).
   ui-proof:
     name: ui-proof (${{ matrix.device }})
-    if: github.event_name == 'workflow_dispatch'
+    # Also when the store leg's launch smoke fails: it checks a different
+    # build (no test hooks), and a slow simulator boot can miss its start line.
+    if: github.event_name == 'workflow_dispatch' && !cancelled()
     needs: ios-sim
     runs-on: macos-26
     timeout-minutes: 60
