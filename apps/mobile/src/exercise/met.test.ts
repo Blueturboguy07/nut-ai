@@ -3,8 +3,8 @@ import { exerciseKcal, INTENSITY_ANCHORS } from './met'
 
 describe('exercise MET arithmetic', () => {
   it('matches the ACSM formula exactly', () => {
-    // 9.8 MET x 3.5 x 80 kg / 200 x 30 min = 411.6 -> 412
-    expect(exerciseKcal('run', 'medium', 80, 30)).toBe(412)
+    // 9.3 MET (2024 Compendium 12050) x 3.5 x 80 kg / 200 x 30 min = 390.6 -> 391
+    expect(exerciseKcal('run', 'medium', 80, 30)).toBe(391)
   })
 
   it('scales with body weight — the reason we do not use a flat per-minute table', () => {
