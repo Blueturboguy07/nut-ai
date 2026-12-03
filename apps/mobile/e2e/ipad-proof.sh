@@ -5,7 +5,8 @@
 # had the status bar only). So each screenshot starts the app on one screen:
 # PUBLIK_PROOF_ROUTE (a route) and PUBLIK_PROOF_OPEN_SOURCE (a source the
 # Sources page opens), read by CI test-hooks builds only (src/demo-profile.ts).
-# Scrolling is a Maestro swipe by coordinates (e2e/ipad-scroll.yaml).
+# Taps and swipes are Maestro flows by coordinates (e2e/ipad-gate.yaml,
+# e2e/ipad-swipe.yaml); this script takes every screenshot (xcrun simctl io).
 #
 # Needs: UDID (the booted simulator, app installed and started once with the
 # demo profile), RUNNER_TEMP, GITHUB_WORKSPACE, the fake publik on :8787.
@@ -63,26 +64,41 @@ maestro_flow() {
   return 1
 }
 
-scroll_shots() { maestro_flow ipad-scroll.yaml "$1"; }
+# After each swipe up, a screenshot: $1 name, $2 number of swipes.
+swipe_shots() {
+  for k in $(seq 1 "$2"); do
+    maestro_flow ipad-swipe.yaml "$1-$k" && shot "$1-$k"
+  done
+}
 
+# Every start after the first showed the gate's plan screen in run
+# 47224356924. Tap "Connect your plan"; then the app opens the route of this
+# start.
+gate() {
+  maestro_flow ipad-gate.yaml "$1-gate" || return 1
+  sleep 5
+}
+
+# 1. First start: no gate (no age yet), the demo profile, then Home.
 home_loaded 150 || fail=1
-scroll_shots ipad-01-home
-# From the second start on, the gate asks once for the plan choice (the first
-# start had no age yet, so it did not ask): tap "Connect your plan".
-launch '' '' 20
-maestro_flow ipad-gate.yaml ipad-00-gate
-launch '/sources?for=home' '' 15
-shot ipad-02-sources-from-home
-launch '/sources?for=home' usda-fdc 30
-shot ipad-03-source-opens-usda-fdc
-launch '/progress' '' 15
-scroll_shots ipad-04-progress
-launch '/sources?for=progress' '' 15
-shot ipad-05-sources-from-progress
-launch '/profile' '' 15
-scroll_shots ipad-06-profile
-launch '/sources' '' 15
-shot ipad-07-sources-all
+sleep 5
+shot ipad-01-home-0
+swipe_shots ipad-01-home 2
+
+# 2. Each other screen: start the app on it, then the gate.
+launch '/sources?for=home' '' 20
+shot ipad-00-gate-plan-screen
+gate ipad-02 && shot ipad-02-sources-from-home
+launch '/sources?for=home' usda-fdc 20
+gate ipad-03 && sleep 20 && shot ipad-03-source-opens-usda-fdc
+launch '/progress' '' 20
+gate ipad-04 && shot ipad-04-progress-0 && swipe_shots ipad-04-progress 2
+launch '/sources?for=progress' '' 20
+gate ipad-05 && shot ipad-05-sources-from-progress
+launch '/profile' '' 20
+gate ipad-06 && shot ipad-06-profile-0 && swipe_shots ipad-06-profile 3
+launch '/sources' '' 20
+gate ipad-07 && shot ipad-07-sources-all
 
 echo "== app log lines"
 grep -aE 'demo profile:|home load:' "$LOG" || true

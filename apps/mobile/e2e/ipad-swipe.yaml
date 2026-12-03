@@ -1,0 +1,12 @@
+# iPad proof helper (e2e/ipad-proof.sh): one swipe up, by coordinates
+# (Maestro cannot read the screen of an iPhone-only app in its iPad window).
+# The script takes the screenshots (xcrun simctl io), as Maestro's own
+# screenshot files did not all reach the artifact (run 47224356924).
+appId: com.nutai.app
+---
+- swipe:
+    start: 50%, 75%
+    end: 50%, 40%
+    duration: 900
+- waitForAnimationToEnd:
+    timeout: 3000

@@ -433,9 +433,19 @@ jobs:
       - name: Tap through the Sources path (Maestro, iPhone)
         if: matrix.device == 'iphone'
         working-directory: ${{ runner.temp }}/proof
+        env:
+          # The first start of Maestro's iOS driver can be slow on a CI runner
+          # (runs 47211672832, 47224356924: "iOS driver not ready in time").
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: '300000'
         run: |
           set -o pipefail
-          maestro --device "$UDID" test "$GITHUB_WORKSPACE/apps/mobile/e2e/ui-proof.yaml" 2>&1 | tee maestro.log
+          for attempt in 1 2; do
+            if maestro --device "$UDID" test "$GITHUB_WORKSPACE/apps/mobile/e2e/ui-proof.yaml" 2>&1 | tee maestro.log; then exit 0; fi
+            # Again only when the driver did not start: then no step ran.
+            grep -q 'iOS driver not ready in time' maestro.log || exit 1
+            mv maestro.log "maestro-driver-timeout-$attempt.log"
+          done
+          exit 1
       - name: One screen per start (iPad; Maestro cannot read the iPhone app's window)
         if: matrix.device == 'ipad'
         working-directory: ${{ runner.temp }}/proof
