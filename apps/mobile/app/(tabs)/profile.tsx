@@ -32,6 +32,8 @@ import { PROVIDER_NAME } from '../../src/components/CredentialForm'
 import { PlanUseBar } from '../../src/components/PublikDisclosure'
 import { StatusBarScrim } from '../../src/components/StatusBarScrim'
 import { supportUrl } from '../../src/support'
+import { CANCEL_PLAN_NOTE, CANCEL_PLAN_URL, cancelPlanStep, NO_PLAN_BODY, NO_PLAN_TITLE } from '../../src/cancel-plan'
+import { SourcesLink } from '../../src/components/SourcesLink'
 import { Icon } from '../../src/components/Icon'
 import { useTheme } from '../../src/theme/ThemeProvider'
 import { radius, space, tap, type } from '../../src/theme/tokens'
@@ -220,6 +222,24 @@ export default function Profile() {
     else setRound((n) => n + 1)
   }
 
+  /**
+   * "Cancel plan": publik's Plan and billing page in the in-app sheet, only
+   * when the wallet says there is a plan (src/cancel-plan.ts).
+   */
+  function cancelPlan() {
+    if (accountBusy) return
+    void (async () => {
+      const fresh = await refreshPublikWallet().catch(() => null)
+      const wallet = fresh ?? (await loadPublikWallet().catch(() => null))
+      if (cancelPlanStep(wallet) === 'no-plan') {
+        Alert.alert(NO_PLAN_TITLE, NO_PLAN_BODY)
+        return
+      }
+      await openPublikLink(CANCEL_PLAN_URL)
+      setRound((n) => n + 1)
+    })()
+  }
+
   function changeCountUse(on: boolean) {
     setCountUse(on)
     void setCountAppUse(on).catch(() => setCountUse(!on))
@@ -322,6 +342,8 @@ export default function Profile() {
         </View>
 
         <Section title="Goals & tracking">
+          {/* App Store 1.4.1 (Dec 2026): every health source, with its link. */}
+          <Row label="Sources" value="Health info" onPress={() => router.push('/sources' as never)} testID="profile-sources" />
           <Row
             label="Daily target"
             value={goal ? `${Math.round(goal.targetKcal)} kcal` : '—'}
@@ -356,6 +378,14 @@ export default function Profile() {
           ) : null}
           {!optional || signedIn ? (
             <Row label={accountBusy ? 'Working…' : 'Sign out'} value="" onPress={accountBusy ? undefined : signOut} />
+          ) : null}
+          {!optional || signedIn ? (
+            <>
+              <Row label="Cancel plan" value="" onPress={accountBusy ? undefined : cancelPlan} testID="profile-cancel-plan" />
+              <Text style={[type.caption, { color: theme.textFaint, paddingHorizontal: space.lg, paddingTop: space.sm, lineHeight: 18 }]}>
+                {CANCEL_PLAN_NOTE}
+              </Text>
+            </>
           ) : null}
           <Row label="Delete account" value="" onPress={accountBusy ? undefined : deleteAccount} />
           <View style={[styles.row, { borderBottomColor: theme.border }]}>
@@ -411,9 +441,10 @@ export default function Profile() {
               <Line label="Your target" value={`${Math.round(goal.targetKcal)} kcal`} />
               {goal.floorApplied ? (
                 <Text style={[type.caption, { color: theme.uncertain, marginTop: space.xs }]}>
-                  Raised to our safe floor. Your inputs alone gave {Math.round(goal.targetRawKcal)} kcal.
+                  Raised to the lowest target {APP_NAME} sets. Your inputs alone gave {Math.round(goal.targetRawKcal)} kcal.
                 </Text>
               ) : null}
+              <SourcesLink screen="profile" />
             </View>
           ) : null}
         </Section>
@@ -452,6 +483,7 @@ export default function Profile() {
         <Section title="Help">
           <Row label="Help and support" value="" onPress={() => void openPublikLink(supportUrl({ source: 'profile' }))} />
           <Row label="How estimates work" value="" onPress={() => router.push('/how-estimates-work' as never)} />
+          <Row label="Sources" value="" onPress={() => router.push('/sources' as never)} />
         </Section>
 
         <Section title="About">
@@ -488,7 +520,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   )
 }
 
-function Row({ label, value, onPress }: { label: string; value: string; onPress?: () => void }) {
+function Row({ label, value, onPress, testID }: { label: string; value: string; onPress?: () => void; testID?: string }) {
   const theme = useTheme()
   const body = (
     <View style={[styles.row, { borderBottomColor: theme.border }]}>
@@ -502,7 +534,7 @@ function Row({ label, value, onPress }: { label: string; value: string; onPress?
     </View>
   )
   return onPress ? (
-    <Pressable accessibilityRole="button" onPress={onPress}>
+    <Pressable testID={testID} accessibilityRole="button" onPress={onPress}>
       {body}
     </Pressable>
   ) : (
