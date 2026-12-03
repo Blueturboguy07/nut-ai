@@ -24,8 +24,8 @@ describe('Profile → Cancel plan (App Store review, Dec 2026)', () => {
     expect(cancelPlanStep(null)).toBe('open-billing')
   })
 
-  it('the link is publik Plan and billing, a page the in-app sheet may open', () => {
-    expect(CANCEL_PLAN_URL).toBe('https://publikhq.com/settings/billing')
+  it('the link goes straight to the cancel screen, on publik, so the in-app sheet may open it', () => {
+    expect(CANCEL_PLAN_URL).toBe('https://publikhq.com/settings/billing/cancel')
     expect(isSafePublikLink(CANCEL_PLAN_URL)).toBe(true)
   })
 

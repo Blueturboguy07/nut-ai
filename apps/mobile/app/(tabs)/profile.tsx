@@ -223,8 +223,9 @@ export default function Profile() {
   }
 
   /**
-   * "Cancel plan": publik's Plan and billing page in the in-app sheet, only
-   * when the wallet says there is a plan (src/cancel-plan.ts).
+   * "Cancel plan": Stripe's cancel screen for the publik plan, in the in-app
+   * sheet (2 taps in all), only when the wallet says there is a plan
+   * (src/cancel-plan.ts).
    */
   function cancelPlan() {
     if (accountBusy) return
