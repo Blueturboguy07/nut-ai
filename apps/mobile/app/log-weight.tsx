@@ -6,7 +6,6 @@ import { EditableValue, RulerPicker } from '../src/components/onboarding/Control
 import { logWeight, setting, weightHistory } from '../src/data/repo'
 import { useTheme } from '../src/theme/ThemeProvider'
 import { MIN_TAP_TARGET, radius, space, tap, type } from '../src/theme/tokens'
-import { SourcesLink } from '../src/components/SourcesLink'
 
 const LB_PER_KG = 2.20462
 
@@ -66,12 +65,9 @@ export default function LogWeight() {
       </View>
 
       <Text style={[type.caption, { color: theme.textMuted, paddingHorizontal: space.lg }]}>
-        One number, dated today. Body weight goes up and down from day to day, so Progress shows a
-        trend line. The trend, not one weigh-in, is what adjusts your calorie target.
+        One number, dated today. Day-to-day scale weight is mostly water — the trend line on Trends
+        is the thing worth watching, and it is what adjusts your calorie target.
       </Text>
-      <View style={{ paddingHorizontal: space.lg }}>
-        <SourcesLink screen="log-weight" note={false} />
-      </View>
 
       {ready ? (
         <>

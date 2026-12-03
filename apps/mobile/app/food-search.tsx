@@ -13,8 +13,6 @@ import { logManualFood } from '../src/data/manual-food'
 import { db } from '../src/data/repo'
 import { useTheme } from '../src/theme/ThemeProvider'
 import { MIN_TAP_TARGET, radius, space, tap, type } from '../src/theme/tokens'
-import { SourcesLink } from '../src/components/SourcesLink'
-import { FOOD_VALUES_LINE } from '../src/health-sources'
 
 /** grams to one decimal, as text for the field ("118", "50", "13.5"). */
 const gramsText = (g: number) => String(Math.round(g * 10) / 10)
@@ -145,7 +143,7 @@ export default function FoodSearch() {
     if (corpus.foods === 0) {
       return 'The food database did not load. Close the app and open it again.'
     }
-    return `${corpus.foods.toLocaleString()} foods · ${corpus.portions.toLocaleString()} portion weights · USDA FoodData Central`
+    return `${corpus.foods.toLocaleString()} foods · ${corpus.portions.toLocaleString()} portion weights · USDA, CC0`
   }, [corpus])
 
   if (facts) {
@@ -168,8 +166,6 @@ export default function FoodSearch() {
           <Text style={[type.caption, { color: theme.textMuted, marginTop: space.xs }]}>
             {Math.round(facts.per100.kcal)} kcal in 100 g
           </Text>
-          <Text style={[type.caption, { color: theme.textMuted, marginTop: space.xs }]}>{FOOD_VALUES_LINE}</Text>
-          <SourcesLink screen="food" />
 
           <Text style={[type.micro, { color: theme.textFaint, marginTop: space.xl }]}>AMOUNT</Text>
           <View style={styles.chips}>
@@ -299,7 +295,6 @@ export default function FoodSearch() {
       <Text style={[type.caption, { color: corpus?.foods === 0 ? theme.safety : theme.textMuted, marginTop: space.xs }]}>
         {corpusLine}
       </Text>
-      <SourcesLink screen="food" note={false} />
 
       <TextInput
         accessibilityLabel="Search foods"

@@ -1,0 +1,14 @@
+# Experiment (a), Dec 3 2026: the 0.1.9 app code (17ed50e) with only the
+# demo profile and the proof log lines added. Does Home stay on "Loading your
+# day..." here too? The job starts the app first with the fake publik
+# ("plan" wallet) and PUBLIK_DEMO_PROFILE=1.
+appId: com.nutai.app
+---
+- extendedWaitUntil:
+    visible: "Progress"
+    timeout: 240000
+- takeScreenshot: a-01-tabs
+- extendedWaitUntil:
+    notVisible: "Loading your day.*"
+    timeout: 120000
+- takeScreenshot: a-02-home-loaded

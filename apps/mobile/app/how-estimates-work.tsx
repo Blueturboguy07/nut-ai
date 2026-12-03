@@ -5,7 +5,6 @@ import { APP_NAME } from '../src/inference/publik-copy'
 import { useTheme } from '../src/theme/ThemeProvider'
 import { StatusBarScrim } from '../src/components/StatusBarScrim'
 import { space, tap, type } from '../src/theme/tokens'
-import { SourcesLink } from '../src/components/SourcesLink'
 
 /**
  * How estimates work (App Store 1.2 and 1.4.1): AI estimates can be wrong,
@@ -54,14 +53,6 @@ export default function HowEstimatesWork() {
             <Text style={[type.body, { color: theme.textMuted, marginTop: space.sm, lineHeight: 23 }]}>{p.body}</Text>
           </View>
         ))}
-
-        <View style={{ marginTop: space.xl }}>
-          <Text style={[type.heading, { color: theme.text }]}>Sources</Text>
-          <Text style={[type.body, { color: theme.textMuted, marginTop: space.sm, lineHeight: 23 }]}>
-            Each health number in {APP_NAME} names its published source, with a link.
-          </Text>
-          <SourcesLink screen="result" note={false} />
-        </View>
       </ScrollView>
       <StatusBarScrim />
     </View>

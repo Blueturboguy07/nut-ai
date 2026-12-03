@@ -29,8 +29,6 @@ import { DISCONNECTED_MESSAGE } from '../src/inference/publik-copy'
 import { baseUrlOf, resolveInference } from '../src/inference/resolve'
 import { useTheme } from '../src/theme/ThemeProvider'
 import { MIN_TAP_TARGET, radius, space, type } from '../src/theme/tokens'
-import { SourcesLink } from '../src/components/SourcesLink'
-import { EXERCISE_FORMULA_LINE } from '../src/health-sources'
 
 /**
  * Log exercise — the four-path flow.
@@ -230,12 +228,6 @@ function IntensityScreen({ exercise, onBack }: { exercise: ExerciseKind; onBack:
             />
           </View>
         </View>
-
-        {/* App Store 1.4.1 (Dec 2026): the formula and its source. */}
-        <Text style={[type.caption, { color: theme.textMuted, marginTop: space.md, lineHeight: 19 }]}>
-          {EXERCISE_FORMULA_LINE}
-        </Text>
-        <SourcesLink screen="exercise" />
 
         <View style={[styles.sectionHead, { marginTop: space.xl }]}>
           <Icon name="clock" size={20} color={theme.text} />

@@ -19,18 +19,15 @@ export interface IntensityAnchor {
 }
 
 export const INTENSITY_ANCHORS: Record<ExerciseKind, readonly IntensityAnchor[]> = {
-  // App Store 1.4.1 (Dec 2026): each row is one activity of the 2024 Adult
-  // Compendium (pacompendium.com), with its code, words and MET. The earlier
-  // rows (a 14 mph "sprint" at 12.5, lifting at 4.5 and 3.0) matched no entry.
   run: [
-    { level: 'high', title: 'High', desc: 'Running — 8.6 mph (7 minute miles)', met: 12.5 }, // 12100
-    { level: 'medium', title: 'Medium', desc: 'Running — 6 mph (10 minute miles)', met: 9.3 }, // 12050
-    { level: 'low', title: 'Low', desc: 'Walking — 3 mph (20 minute miles)', met: 3.8 }, // 17190
+    { level: 'high', title: 'High', desc: 'Sprinting — 14 mph (4 minute miles)', met: 12.5 },
+    { level: 'medium', title: 'Medium', desc: 'Jogging — 6 mph (10 minute miles)', met: 9.8 },
+    { level: 'low', title: 'Low', desc: 'Chill walk — 3 mph (20 minute miles)', met: 3.5 },
   ],
   weights: [
-    { level: 'high', title: 'High', desc: 'Power lifting or body building, vigorous effort', met: 6.0 }, // 02050
-    { level: 'medium', title: 'Medium', desc: 'Squats or deadlifts, slow or explosive effort', met: 5.0 }, // 02052
-    { level: 'low', title: 'Low', desc: 'Several exercises, 8 to 15 reps, varied weight', met: 3.5 }, // 02054
+    { level: 'high', title: 'High', desc: 'Training to failure, breathing heavily', met: 6.0 },
+    { level: 'medium', title: 'Medium', desc: 'Breaking a sweat, many reps', met: 4.5 },
+    { level: 'low', title: 'Low', desc: 'Not breaking a sweat, giving little effort', met: 3.0 },
   ],
 }
 

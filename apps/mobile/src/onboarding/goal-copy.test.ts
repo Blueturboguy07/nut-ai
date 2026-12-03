@@ -18,8 +18,10 @@ describe('onboarding goal words', () => {
     for (const g of GOALS) expect(allText(g)).not.toMatch(HYPE)
   })
 
-  it('have no projected "how weight loss often goes" curve: no source gives its shape (App Store 1.4.1)', () => {
-    for (const g of GOALS) expect(Object.keys(potentialCopy(g)).sort()).toEqual(['body', 'title'])
+  it('show a projected weight curve only for a goal to lose weight', () => {
+    expect(potentialCopy('lose').showProjection).toBe(true)
+    expect(potentialCopy('maintain').showProjection).toBe(false)
+    expect(potentialCopy('gain').showProjection).toBe(false)
   })
 
   it('say nothing about losing or gaining weight when the goal is to maintain', () => {

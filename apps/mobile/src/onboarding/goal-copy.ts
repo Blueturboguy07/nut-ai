@@ -10,10 +10,8 @@ import type { Goal } from '@nutai/goals'
  *   - No promises and no hype. Plain facts about how weight changes.
  *   - The words follow the goal. A person who wants to keep their weight sees
  *     nothing about losing it.
- *   - The onboarding step shows no projected weight curve (App Store 1.4.1,
- *     Dec 2026: no source gives the shape of "how weight loss often goes").
- *     The plan screen's curve to the goal weight is the arithmetic at the
- *     chosen pace, labeled ESTIMATE_NOT_PROMISE.
+ *   - A projected weight curve shows ONLY when the goal is to lose weight, and
+ *     then it carries the label ESTIMATE_NOT_PROMISE.
  *   - A date is never a target ("lose 10 lbs by March 3"). It is an estimate
  *     from the arithmetic at the chosen pace, labeled as one.
  *
@@ -26,6 +24,8 @@ export const ESTIMATE_NOT_PROMISE = 'Estimate, not a promise'
 export interface GoalScreenCopy {
   title: string
   body: string
+  /** Show the projected weight curve: only for a goal to lose weight. */
+  showProjection: boolean
 }
 
 /** The "how weight changes" step (app/onboarding/potential.tsx). */
@@ -36,12 +36,14 @@ export function potentialCopy(goal: Goal): GoalScreenCopy {
         title: 'Weight changes slowly',
         body:
           'Weight usually goes down over weeks, not days. It goes up and down a little from day to day. The trend over a month tells you more than one day.',
+        showProjection: true,
       }
     case 'gain':
       return {
         title: 'Weight changes slowly',
         body:
           'Weight usually goes up over weeks, not days. It goes up and down a little from day to day. The trend over a month tells you more than one day.',
+        showProjection: false,
       }
     case 'maintain':
     default:
@@ -49,6 +51,7 @@ export function potentialCopy(goal: Goal): GoalScreenCopy {
         title: 'Keep your weight steady',
         body:
           'Your daily target is close to the energy your body uses. Your weight goes up and down a little from day to day. The trend over a few weeks shows if it stays steady.',
+        showProjection: false,
       }
   }
 }
