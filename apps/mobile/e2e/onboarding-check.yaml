@@ -1,0 +1,70 @@
+# Experiment (b), Dec 3 2026: does Home load after a REAL onboarding in
+# 0.1.10, with no demo profile? The job starts the app first with the fake
+# publik ("plan" wallet). Answers: Female, 3-5 workouts, the default birth
+# date (1 Jan 2000), height and weights, No, the first choice on each list,
+# publik API.
+appId: com.nutai.app
+---
+- extendedWaitUntil:
+    visible: "Get Started"
+    timeout: 240000
+- takeScreenshot: b-00-welcome
+- tapOn: "Get Started"
+- tapOn: "Female"
+- tapOn: "Continue"
+- tapOn: "3-5.*"
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "When were you born\\?"
+    timeout: 15000
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "What is your height\\?"
+    timeout: 15000
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "What is your weight\\?"
+    timeout: 15000
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "What is your desired weight\\?"
+    timeout: 15000
+- takeScreenshot: b-01-desired-weight
+- tapOn: "Continue"
+# trend
+- tapOn: "Continue"
+- tapOn: "No"
+- tapOn: "Continue"
+# potential
+- tapOn: "Continue"
+- tapOn: "Lack of consistency"
+- tapOn: "Continue"
+- tapOn: "Balanced"
+- tapOn: "Continue"
+- tapOn: "Eat and live healthier"
+- tapOn: "Continue"
+- takeScreenshot: b-02-provider
+- tapOn: "publik API.*"
+- tapOn: "Continue"
+- takeScreenshot: b-03-apikey
+- tapOn: "Continue( with publik API)?"
+# thanks, then generate
+- tapOn: "Continue"
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Let's get started!"
+    timeout: 30000
+- takeScreenshot: b-04-plan
+- tapOn: "Let's get started!"
+- extendedWaitUntil:
+    visible: "Progress"
+    timeout: 30000
+- takeScreenshot: b-05-tabs
+- extendedWaitUntil:
+    notVisible: "Loading your day.*"
+    timeout: 120000
+- scrollUntilVisible:
+    element:
+      id: "sources-link-home"
+    direction: DOWN
+- takeScreenshot: b-06-home-loaded

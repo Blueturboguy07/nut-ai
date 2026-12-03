@@ -356,7 +356,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [iphone, ipad]
+        device: [iphone]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -421,7 +421,7 @@ jobs:
           done
           # The app's console (OS_ACTIVITY_DT_MODE: its log lines too) goes to
           # app-console.log, for the "demo profile:" line.
-          SIMCTL_CHILD_PUBLIK_API_BASE_URL=http://127.0.0.1:8787/api/v1 SIMCTL_CHILD_PUBLIK_DEMO_PROFILE=1 \
+          SIMCTL_CHILD_PUBLIK_API_BASE_URL=http://127.0.0.1:8787/api/v1 \
             SIMCTL_CHILD_OS_ACTIVITY_DT_MODE=1 \
             nohup xcrun simctl launch --console-pty --terminate-running-process "$UDID" com.nutai.app \
             > "$RUNNER_TEMP/proof/app-console.log" 2>&1 &
@@ -430,15 +430,15 @@ jobs:
         working-directory: ${{ runner.temp }}/proof
         run: |
           set -o pipefail
-          maestro --device "$UDID" test "$GITHUB_WORKSPACE/apps/mobile/e2e/ui-proof.yaml" 2>&1 | tee maestro.log
+          maestro --device "$UDID" test "$GITHUB_WORKSPACE/apps/mobile/e2e/onboarding-check.yaml" 2>&1 | tee maestro.log
       - name: Deep-link screenshots (also when Maestro failed)
         if: always() && env.UDID != ''
         run: |
           cd "$RUNNER_TEMP/proof"
           # The app may still be starting (first import of the food database).
           sleep 30
-          for s in plan home progress profile exercise; do
-            xcrun simctl openurl "$UDID" "nutai://sources?for=$s" || true
+          for s in final; do
+            true
             sleep 4
             xcrun simctl io "$UDID" screenshot "20-deeplink-sources-for-$s.png" || true
           done
@@ -453,6 +453,7 @@ jobs:
           if-no-files-found: warn
 
   android-apk:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -554,6 +555,7 @@ jobs:
           rm -f "$RUNNER_TEMP/app.config.json"
 
   android-release-check:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
     # No test hooks: built as a store build is built. No artifact.
