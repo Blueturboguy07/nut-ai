@@ -18,11 +18,20 @@ appId: com.nutai.app
       - tapOn:
           text: "Connect your plan"
           index: 1
+          optional: true
+- runFlow:
+    when:
+      visible: "Use my own key"
+    commands:
+      - tapOn:
+          text: "Connect your plan"
+          optional: true
+# Home (the tab bar is there once the gate and the demo profile are done).
 - extendedWaitUntil:
-    visible:
-      id: "sources-link-home"
-    timeout: 120000
-  optional: true
+    visible: "Progress"
+    timeout: 180000
+- waitForAnimationToEnd:
+    timeout: 5000
 
 # Home: targets, the "Estimates, not medical advice." line and the Sources link.
 - takeScreenshot: 01-home
@@ -47,10 +56,8 @@ appId: com.nutai.app
 # One tap on a source opens it (in-app Safari sheet).
 - tapOn:
     id: "source-usda-fdc"
-- extendedWaitUntil:
-    visible: "(FoodData Central|fdc\\.nal\\.usda\\.gov|Close)"
-    timeout: 60000
-  optional: true
+- waitForAnimationToEnd:
+    timeout: 15000
 - takeScreenshot: 05-source-opens-usda-fdc
 - tapOn:
     text: "(Close|Done)"
@@ -98,7 +105,6 @@ appId: com.nutai.app
     element:
       id: "sources-link-profile"
     direction: DOWN
-    optional: true
 - takeScreenshot: 13-profile-how-numbers-work-sources
 
 # Log exercise > Run: the MET line and its Sources link.

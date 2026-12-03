@@ -413,16 +413,24 @@ jobs:
             curl -sf -o /dev/null http://127.0.0.1:8787/api/v1/wallet && break
             sleep 1
           done
+          # The app's console (OS_ACTIVITY_DT_MODE: its log lines too) goes to
+          # app-console.log, for the "demo profile:" line.
           SIMCTL_CHILD_PUBLIK_API_BASE_URL=http://127.0.0.1:8787/api/v1 SIMCTL_CHILD_PUBLIK_DEMO_PROFILE=1 \
-            xcrun simctl launch --terminate-running-process "$UDID" com.nutai.app
+            SIMCTL_CHILD_OS_ACTIVITY_DT_MODE=1 \
+            nohup xcrun simctl launch --console-pty --terminate-running-process "$UDID" com.nutai.app \
+            > "$RUNNER_TEMP/proof/app-console.log" 2>&1 &
+          sleep 5
       - name: Tap through the Sources path (Maestro)
         working-directory: ${{ runner.temp }}/proof
         run: |
+          set -o pipefail
           maestro --device "$UDID" test "$GITHUB_WORKSPACE/apps/mobile/e2e/ui-proof.yaml" 2>&1 | tee maestro.log
       - name: Deep-link screenshots (also when Maestro failed)
         if: always() && env.UDID != ''
         run: |
           cd "$RUNNER_TEMP/proof"
+          # The app may still be starting (first import of the food database).
+          sleep 30
           for s in plan home progress profile exercise; do
             xcrun simctl openurl "$UDID" "nutai://sources?for=$s" || true
             sleep 4

@@ -38,8 +38,30 @@ export const DEMO_ANSWERS: OnboardingAnswers = {
   providerModel: null,
 }
 
-export async function seedDemoProfileIfAsked(now: number = Date.now()): Promise<boolean> {
-  if (!PUBLIK_TEST_HOOKS) return false
+let seeding: Promise<boolean> | null = null
+
+/**
+ * Once per app start. The onboarding check in app/_layout.tsx runs again when
+ * the route segments change, so two calls can overlap: both wait for the same
+ * seed (UI proof run 1, Dec 3 2026: two overlapping seeds, and onboarding
+ * opened).
+ */
+export function seedDemoProfileIfAsked(now: number = Date.now()): Promise<boolean> {
+  if (!PUBLIK_TEST_HOOKS) return Promise.resolve(false)
+  seeding ??= seed(now).then(
+    (seeded) => {
+      console.log(`demo profile: ${seeded ? 'seeded' : 'not asked or already done'}`)
+      return seeded
+    },
+    (e: unknown) => {
+      console.warn(`demo profile: failed: ${e instanceof Error ? e.message : String(e)}`)
+      return false
+    },
+  )
+  return seeding
+}
+
+async function seed(now: number): Promise<boolean> {
   if (launchValue('PUBLIK_DEMO_PROFILE') !== '1') return false
   if ((await Storage.getItem(ONBOARDING_DONE_KEY)) === 'true') return false
   const a = DEMO_ANSWERS
