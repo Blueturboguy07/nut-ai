@@ -345,8 +345,10 @@ jobs:
   # review device. The app is iPhone-only (UIDeviceFamily [1]), so the iPad
   # shows it in iPhone compatibility mode, as App Review sees it. The test
   # build (ios-sim-app) runs against the fake publik ("plan" wallet) with the
-  # demo profile (src/demo-profile.ts); Maestro taps (apps/mobile/e2e/
-  # ui-proof.yaml). Manual runs only (workflow_dispatch).
+  # demo profile (src/demo-profile.ts). iPhone: Maestro taps (apps/mobile/
+  # e2e/ui-proof.yaml). iPad: one screen per start (e2e/ipad-proof.sh), as
+  # Maestro cannot read the iPhone app's window there. Manual runs only
+  # (workflow_dispatch).
   ui-proof:
     name: ui-proof (${{ matrix.device }})
     if: github.event_name == 'workflow_dispatch'
@@ -426,22 +428,22 @@ jobs:
             nohup xcrun simctl launch --console-pty --terminate-running-process "$UDID" com.nutai.app \
             > "$RUNNER_TEMP/proof/app-console.log" 2>&1 &
           sleep 5
-      - name: Tap through the Sources path (Maestro)
+      - name: Tap through the Sources path (Maestro, iPhone)
+        if: matrix.device == 'iphone'
         working-directory: ${{ runner.temp }}/proof
         run: |
           set -o pipefail
           maestro --device "$UDID" test "$GITHUB_WORKSPACE/apps/mobile/e2e/ui-proof.yaml" 2>&1 | tee maestro.log
-      - name: Deep-link screenshots (also when Maestro failed)
+      - name: One screen per start (iPad; Maestro cannot read the iPhone app's window)
+        if: matrix.device == 'ipad'
+        working-directory: ${{ runner.temp }}/proof
+        run: bash "$GITHUB_WORKSPACE/apps/mobile/e2e/ipad-proof.sh"
+      - name: Last screenshot and the app's proof log lines (also when a step failed)
         if: always() && env.UDID != ''
         run: |
           cd "$RUNNER_TEMP/proof"
-          # The app may still be starting (first import of the food database).
-          sleep 30
-          for s in plan home progress profile exercise; do
-            xcrun simctl openurl "$UDID" "nutai://sources?for=$s" || true
-            sleep 4
-            xcrun simctl io "$UDID" screenshot "20-deeplink-sources-for-$s.png" || true
-          done
+          xcrun simctl io "$UDID" screenshot 99-last.png || true
+          grep -aE 'demo profile:|home load:' app-console.log || true
           ls -l
       - uses: actions/upload-artifact@v4
         if: always()

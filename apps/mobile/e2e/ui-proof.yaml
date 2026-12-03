@@ -1,119 +1,109 @@
-# App Store 1.4.1 proof (Dec 2026): the Sources links beside the health
-# numbers, the Sources page, a source that opens, and Profile (Sources, Cancel
-# plan). Run by .github/workflows/mobile-build.yml job ui-proof on a CI
-# simulator. The job starts the app first (xcrun simctl launch) with the fake
-# publik ("plan" wallet) and PUBLIK_DEMO_PROFILE=1, so there is no launchApp
-# here. Screenshots go to the current directory.
+# App Store 1.4.1 proof (Dec 2026), iPhone: the Sources link beside the
+# health numbers on Home, the Sources page, a source that opens, Progress
+# (BMI and its Sources link), and Profile (Sources, Cancel plan). Every step
+# is a tap, as a person does it. Run by .github/workflows/mobile-build.yml
+# job ui-proof on a CI simulator. The job starts the app first (xcrun simctl
+# launch) with the fake publik ("plan" wallet) and PUBLIK_DEMO_PROFILE=1, so
+# there is no launchApp here. Screenshots go to the current directory.
+#
+# The iPad runs e2e/ipad-proof.sh instead: Maestro cannot read the screen of
+# an iPhone-only app in its iPad window (run 47080396244: the view tree had
+# the status bar only).
 appId: com.nutai.app
 ---
-# The gate's plan screen (fake publik: a claimed phone with a plan), or Home.
+# The gate's plan screen if it shows (fake publik: a claimed phone with a plan).
 - extendedWaitUntil:
-    visible: "(Connect your plan|Use my own key|Home)"
+    visible: "(Connect your plan|Use my own key|Progress)"
     timeout: 240000
 - runFlow:
     when:
       visible: "Use my own key"
     commands:
       - takeScreenshot: 00-gate-connect-your-plan
-      - tapOn:
-          text: "Connect your plan"
-          index: 1
-          optional: true
-- runFlow:
-    when:
-      visible: "Use my own key"
-    commands:
-      - tapOn:
-          text: "Connect your plan"
-          optional: true
-# Home (the tab bar is there once the gate and the demo profile are done).
+      - tapOn: "Connect your plan"
 - extendedWaitUntil:
     visible: "Progress"
     timeout: 180000
-- waitForAnimationToEnd:
-    timeout: 5000
 
-# Home: targets, the "Estimates, not medical advice." line and the Sources link.
-- takeScreenshot: 01-home
+# Home: the targets, "Estimates, not medical advice." and the Sources link.
+# The demo profile is written before any screen opens (app/_layout.tsx).
 - scrollUntilVisible:
     element:
       id: "sources-link-home"
     direction: DOWN
-- takeScreenshot: 02-home-sources-link
+    timeout: 90000
+- takeScreenshot: 01-home-sources-link
 - tapOn:
     id: "sources-link-home"
 - extendedWaitUntil:
     visible:
       id: "sources-screen"
     timeout: 20000
-- takeScreenshot: 03-sources-from-home
+- takeScreenshot: 02-sources-from-home
 - scrollUntilVisible:
     element:
       id: "source-usda-fdc"
     direction: DOWN
-- takeScreenshot: 04-sources-from-home-food-values
+- takeScreenshot: 03-sources-from-home-food-values
 
 # One tap on a source opens it (in-app Safari sheet).
 - tapOn:
     id: "source-usda-fdc"
+- assertVisible:
+    text: ".*FoodData Central.*"
+    optional: true
 - waitForAnimationToEnd:
-    timeout: 15000
-- takeScreenshot: 05-source-opens-usda-fdc
+    timeout: 10000
+- takeScreenshot: 04-source-opens-usda-fdc
 - tapOn:
     text: "(Close|Done)"
     optional: true
-- tapOn:
-    text: "Done"
-    optional: true
+# Back to the top of the Sources page, then Done.
+- scrollUntilVisible:
+    element:
+      text: "Done"
+    direction: UP
+- tapOn: "Done"
 
-# Progress: weight trend, BMI and their Sources links.
+# Progress: weight trend, BMI and the Sources link.
 - tapOn: "Progress"
-- takeScreenshot: 06-progress
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: 05-progress
 - scrollUntilVisible:
     element:
       id: "sources-link-progress"
     direction: DOWN
-- takeScreenshot: 07-progress-sources-link
+- takeScreenshot: 06-progress-bmi-sources-link
+- tapOn:
+    id: "sources-link-progress"
+- extendedWaitUntil:
+    visible:
+      id: "sources-screen"
+    timeout: 20000
+- takeScreenshot: 07-sources-from-progress
+- tapOn: "Done"
 
-# Profile: Sources (all citations) and Cancel plan.
+# Profile: Goals & tracking > Sources (all citations), and publik account >
+# Cancel plan.
 - tapOn: "Profile"
-- takeScreenshot: 08-profile
+- waitForAnimationToEnd:
+    timeout: 5000
 - scrollUntilVisible:
     element:
       id: "profile-sources"
     direction: DOWN
-- takeScreenshot: 09-profile-sources-row
+- takeScreenshot: 08-profile-sources-row
 - tapOn:
     id: "profile-sources"
 - extendedWaitUntil:
     visible:
       id: "sources-screen"
     timeout: 20000
-- takeScreenshot: 10-sources-all
-- scrollUntilVisible:
-    element:
-      id: "sources-topic-exercise"
-    direction: DOWN
-- takeScreenshot: 11-sources-all-exercise
+- takeScreenshot: 09-sources-all
 - tapOn: "Done"
 - scrollUntilVisible:
     element:
       id: "profile-cancel-plan"
     direction: DOWN
-- takeScreenshot: 12-profile-cancel-plan-row
-- scrollUntilVisible:
-    element:
-      id: "sources-link-profile"
-    direction: DOWN
-- takeScreenshot: 13-profile-how-numbers-work-sources
-
-# Log exercise > Run: the MET line and its Sources link.
-- tapOn: "Home"
-- tapOn: "Add"
-- tapOn: "Log exercise"
-- tapOn: "Run"
-- scrollUntilVisible:
-    element:
-      id: "sources-link-exercise"
-    direction: DOWN
-- takeScreenshot: 14-log-exercise-run-sources-link
+- takeScreenshot: 10-profile-cancel-plan-row

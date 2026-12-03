@@ -1,9 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
+import { useEffect } from 'react'
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Icon } from '../src/components/Icon'
 import { StatusBarScrim } from '../src/components/StatusBarScrim'
+import { proofLaunchValue } from '../src/demo-profile'
 import {
   isCitedUrl,
   SOURCES,
@@ -28,6 +30,13 @@ export default function SourcesScreen() {
   const params = useLocalSearchParams<{ for?: string }>()
   const screen = sourceScreenOf(params.for)
   const { first, rest } = topicsInOrder(screen)
+
+  // CI test-hooks builds only: the iPad proof run opens one source, as a tap does.
+  useEffect(() => {
+    const id = proofLaunchValue('PUBLIK_PROOF_OPEN_SOURCE')
+    const s = id ? SOURCES[id as keyof typeof SOURCES] : undefined
+    if (s) void openSource(s.url)
+  }, [])
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>

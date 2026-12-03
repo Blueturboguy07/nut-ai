@@ -15,7 +15,8 @@ import { APP_NAME } from '../src/inference/publik-copy'
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider'
 
 import { ONBOARDING_DONE_KEY } from '../src/onboarding/done-key'
-import { seedDemoProfileIfAsked } from '../src/demo-profile'
+import { proofLaunchValue, seedDemoProfileIfAsked } from '../src/demo-profile'
+import { PUBLIK_TEST_HOOKS } from '../src/build-flags'
 export { ONBOARDING_DONE_KEY }
 
 // The question before anything goes to an AI provider the first time
@@ -75,7 +76,11 @@ function useOnboardingGate() {
       const inOnboarding = segments[0] === 'onboarding'
       if (done !== 'true' && !inOnboarding) {
         router.replace('/onboarding')
+        return
       }
+      // CI test-hooks builds only: the iPad proof run opens one screen per start.
+      const proofRoute = proofLaunchValue('PUBLIK_PROOF_ROUTE')
+      if (done === 'true' && proofRoute) router.push(proofRoute as never)
     })()
     return () => {
       alive = false
@@ -83,8 +88,27 @@ function useOnboardingGate() {
   }, [navState?.key, segments, checked])
 }
 
+/**
+ * CI test-hooks builds only (UI proof run, Dec 3 2026): no screen mounts
+ * until the demo profile is written, so no screen reads user.db while the
+ * seed writes it. In run 47080396244 Home read the database at the same time
+ * as the seed and stayed on "Loading your day...". App Store builds: true at
+ * once, nothing waits.
+ */
+function useDemoProfileReady(): boolean {
+  const [ready, setReady] = useState(!PUBLIK_TEST_HOOKS)
+  useEffect(() => {
+    if (ready) return
+    void seedDemoProfileIfAsked()
+      .catch(() => false)
+      .then(() => setReady(true))
+  }, [ready])
+  return ready
+}
+
 function Root() {
   const theme = useTheme()
+  const demoReady = useDemoProfileReady()
   useOnboardingGate()
 
   // A reinstall keeps the publik key (Keychain) but not the app's storage:
@@ -93,6 +117,8 @@ function Root() {
   useEffect(() => {
     void ensurePublikWallet().catch(() => null)
   }, [])
+
+  if (!demoReady) return null
 
   return (
     <>
