@@ -50,20 +50,42 @@ export function seedDemoProfileIfAsked(now: number = Date.now()): Promise<boolea
   if (!PUBLIK_TEST_HOOKS) return Promise.resolve(false)
   seeding ??= seed(now).then(
     (seeded) => {
-      console.log(`demo profile: ${seeded ? 'seeded' : 'not asked or already done'}`)
+      proofLog(`demo profile: ${seeded ? 'seeded' : 'not asked or already done'}`)
       return seeded
     },
     (e: unknown) => {
-      console.warn(`demo profile: failed: ${e instanceof Error ? e.message : String(e)}`)
+      proofLog(`demo profile: failed: ${e instanceof Error ? e.message : String(e)}`)
       return false
     },
   )
   return seeding
 }
 
+/**
+ * A log line for the UI proof run (app-console.log), with the time. CI
+ * test-hooks builds only; an App Store build logs nothing.
+ */
+export function proofLog(message: string): void {
+  if (PUBLIK_TEST_HOOKS) console.log(`${new Date().toISOString()} ${message}`)
+}
+
+/**
+ * The UI proof run on the iPad (mobile-build.yml, job ui-proof): Maestro
+ * cannot read the screen of an iPhone app in its iPad window, so each
+ * screenshot starts the app on one screen. PUBLIK_PROOF_ROUTE is the screen
+ * (for example /sources?for=home); PUBLIK_PROOF_OPEN_SOURCE is a source id
+ * that the Sources page opens. CI test-hooks builds only: null otherwise.
+ */
+export function proofLaunchValue(name: 'PUBLIK_PROOF_ROUTE' | 'PUBLIK_PROOF_OPEN_SOURCE'): string | null {
+  if (!PUBLIK_TEST_HOOKS) return null
+  const v = launchValue(name)
+  return v ? v : null
+}
+
 async function seed(now: number): Promise<boolean> {
   if (launchValue('PUBLIK_DEMO_PROFILE') !== '1') return false
   if ((await Storage.getItem(ONBOARDING_DONE_KEY)) === 'true') return false
+  proofLog('demo profile: start')
   const a = DEMO_ANSWERS
   const goal = inferredGoal(a)
   const target = computeCalorieTarget({

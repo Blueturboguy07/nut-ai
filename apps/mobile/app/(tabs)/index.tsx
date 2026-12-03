@@ -26,6 +26,7 @@ import { useTheme } from '../../src/theme/ThemeProvider'
 import { markFirstScreenReady } from '../../src/components/LaunchScreen'
 import { StatusBarScrim } from '../../src/components/StatusBarScrim'
 import { SourcesLink } from '../../src/components/SourcesLink'
+import { proofLog } from '../../src/demo-profile'
 import { APP_NAME } from '../../src/inference/publik-copy'
 import { radius, space, tap, tapIcon, type } from '../../src/theme/tokens'
 
@@ -71,6 +72,7 @@ export default function Home() {
     useCallback(() => {
       let alive = true
       void (async () => {
+        proofLog('home load: start')
         // The day first, so the first screen is not held up (blind test round
         // 2, N9: a cold start waited on all of this behind a white screen).
         const [g, t, w, e] = await Promise.all([
@@ -78,7 +80,11 @@ export default function Home() {
           dayTotals(localDate(selected)),
           exerciseOn(localDate(selected)).catch(() => [] as ExerciseEntry[]),
           dayEntries(localDate(selected)).catch(() => [] as DayEntry[]),
-        ])
+        ]).catch((err: unknown) => {
+          proofLog(`home load: failed: ${err instanceof Error ? err.message : String(err)}`)
+          throw err
+        })
+        proofLog(`home load: goal ${g ? `${Math.round(g.targetKcal)} kcal` : 'none'}, alive ${alive}`)
         if (!alive) return
         setGoal(g)
         setTotals(t)
