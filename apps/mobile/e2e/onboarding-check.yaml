@@ -48,9 +48,18 @@ appId: com.nutai.app
 - tapOn: "Continue"
 - takeScreenshot: b-03-apikey
 - tapOn: "Continue( with publik API)?"
-# thanks, then generate
-- tapOn: "Continue"
-- tapOn: "Continue"
+# thanks, then generate (run 47199911870 stopped on generate: one tap fell
+# in a screen change), so tap Continue until the plan shows.
+- repeat:
+    times: 5
+    while:
+      notVisible: "Let's get started!"
+    commands:
+      - tapOn:
+          text: "Continue"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 3000
 - extendedWaitUntil:
     visible: "Let's get started!"
     timeout: 30000
