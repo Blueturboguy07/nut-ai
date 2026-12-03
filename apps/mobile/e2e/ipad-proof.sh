@@ -11,6 +11,9 @@
 # demo profile), RUNNER_TEMP, GITHUB_WORKSPACE, the fake publik on :8787.
 set -uo pipefail
 
+# The first start of Maestro's iOS driver can be slow on a CI runner.
+export MAESTRO_DRIVER_STARTUP_TIMEOUT=300000
+
 OUT="$RUNNER_TEMP/proof"
 LOG="$OUT/app-console.log"
 E2E="$GITHUB_WORKSPACE/apps/mobile/e2e"
@@ -45,27 +48,40 @@ shot() {
   fi
 }
 
-scroll_shots() {
-  if ! maestro --device "$UDID" test -e NAME="$1" "$E2E/ipad-scroll.yaml" > "$OUT/maestro-$1.log" 2>&1; then
-    echo "Maestro failed for $1:"
-    tail -20 "$OUT/maestro-$1.log"
-    fail=1
-  fi
+# A Maestro flow, tried twice (run 47211678577: the first start of its iOS
+# driver timed out once, and one flow stopped after its first screenshot).
+maestro_flow() {
+  local flow=$1 name=$2
+  for attempt in 1 2; do
+    if maestro --device "$UDID" test -e NAME="$name" "$E2E/$flow" > "$OUT/maestro-$name-$attempt.log" 2>&1; then
+      return 0
+    fi
+    echo "Maestro $flow failed for $name (attempt $attempt):"
+    grep -vE '^[[:space:]]+at ' "$OUT/maestro-$name-$attempt.log" | tail -8
+  done
+  fail=1
+  return 1
 }
+
+scroll_shots() { maestro_flow ipad-scroll.yaml "$1"; }
 
 home_loaded 150 || fail=1
 scroll_shots ipad-01-home
-launch '/sources?for=home' ''
+# From the second start on, the gate asks once for the plan choice (the first
+# start had no age yet, so it did not ask): tap "Connect your plan".
+launch '' '' 20
+maestro_flow ipad-gate.yaml ipad-00-gate
+launch '/sources?for=home' '' 15
 shot ipad-02-sources-from-home
-launch '/sources?for=home' usda-fdc 25
+launch '/sources?for=home' usda-fdc 30
 shot ipad-03-source-opens-usda-fdc
-launch '/progress' ''
+launch '/progress' '' 15
 scroll_shots ipad-04-progress
-launch '/sources?for=progress' ''
+launch '/sources?for=progress' '' 15
 shot ipad-05-sources-from-progress
-launch '/profile' ''
+launch '/profile' '' 15
 scroll_shots ipad-06-profile
-launch '/sources' ''
+launch '/sources' '' 15
 shot ipad-07-sources-all
 
 echo "== app log lines"

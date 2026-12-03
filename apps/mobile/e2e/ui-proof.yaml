@@ -40,20 +40,22 @@ appId: com.nutai.app
       id: "sources-screen"
     timeout: 20000
 - takeScreenshot: 02-sources-from-home
+# The source rows by their link text (run 47211678577: Maestro did not find
+# the row by its id, although the row was on the screen).
 - scrollUntilVisible:
     element:
-      id: "source-usda-fdc"
+      text: '.*fdc\.nal\.usda\.gov.*'
     direction: DOWN
 - takeScreenshot: 03-sources-from-home-food-values
 
 # One tap on a source opens it (in-app Safari sheet).
 - tapOn:
-    id: "source-usda-fdc"
+    text: '.*fdc\.nal\.usda\.gov.*'
 - assertVisible:
-    text: ".*FoodData Central.*"
+    text: "Close"
     optional: true
 - waitForAnimationToEnd:
-    timeout: 10000
+    timeout: 15000
 - takeScreenshot: 04-source-opens-usda-fdc
 - tapOn:
     text: "(Close|Done)"
@@ -89,13 +91,14 @@ appId: com.nutai.app
 - tapOn: "Profile"
 - waitForAnimationToEnd:
     timeout: 5000
+# Profile rows by their text (a row by its id was not found in run 47211678577).
 - scrollUntilVisible:
     element:
-      id: "profile-sources"
+      text: "Sources.*Health info.*"
     direction: DOWN
 - takeScreenshot: 08-profile-sources-row
 - tapOn:
-    id: "profile-sources"
+    text: "Sources.*Health info.*"
 - extendedWaitUntil:
     visible:
       id: "sources-screen"
@@ -104,6 +107,6 @@ appId: com.nutai.app
 - tapOn: "Done"
 - scrollUntilVisible:
     element:
-      id: "profile-cancel-plan"
+      text: "Cancel plan.*"
     direction: DOWN
 - takeScreenshot: 10-profile-cancel-plan-row

@@ -1,0 +1,11 @@
+# iPad proof helper (e2e/ipad-proof.sh): the gate's "Connect your plan"
+# screen, then a tap on its button by coordinates (the iPad window of an
+# iPhone-only app: Maestro cannot read its screen), then the screen after it.
+appId: com.nutai.app
+---
+- takeScreenshot: ${NAME}-before
+- tapOn:
+    point: 50%, 84%
+- waitForAnimationToEnd:
+    timeout: 8000
+- takeScreenshot: ${NAME}-after
