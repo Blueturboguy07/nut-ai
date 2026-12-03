@@ -15,6 +15,7 @@ import { APP_NAME } from '../src/inference/publik-copy'
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider'
 
 import { ONBOARDING_DONE_KEY } from '../src/onboarding/done-key'
+import { seedDemoProfileIfAsked } from '../src/demo-profile'
 export { ONBOARDING_DONE_KEY }
 
 // The question before anything goes to an AI provider the first time
@@ -66,6 +67,8 @@ function useOnboardingGate() {
     if (!navState?.key || checked) return
     let alive = true
     void (async () => {
+      // CI test-hooks builds only: the UI proof run's demo profile (src/demo-profile.ts).
+      await seedDemoProfileIfAsked().catch(() => false)
       const done = await Storage.getItem(ONBOARDING_DONE_KEY)
       if (!alive) return
       setChecked(true)
