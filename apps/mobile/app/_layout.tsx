@@ -110,6 +110,7 @@ function Root() {
         <Stack.Screen name="report-result" options={{ presentation: 'modal' }} />
         <Stack.Screen name="how-estimates-work" options={{ presentation: 'modal' }} />
         <Stack.Screen name="describe-meal" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="sources" options={{ presentation: 'modal' }} />
       </Stack>
     </>
   )

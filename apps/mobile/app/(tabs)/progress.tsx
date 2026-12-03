@@ -6,6 +6,8 @@ import Svg, { Circle, Line as SvgLine, Path, Rect, Text as SvgText } from 'react
 import { bmi, computeTrend, trendSlopeLbPerWeek, type TrendPoint, type WeightPoint } from '@nutai/goals'
 import { currentGoal, db, setting, weightHistory, type CurrentGoal } from '../../src/data/repo'
 import { Icon } from '../../src/components/Icon'
+import { SourcesLink } from '../../src/components/SourcesLink'
+import { BMI_NOTE } from '../../src/health-sources'
 import { StatusBarScrim } from '../../src/components/StatusBarScrim'
 import { useTheme } from '../../src/theme/ThemeProvider'
 import { radius, space, tap, type } from '../../src/theme/tokens'
@@ -144,7 +146,7 @@ export default function Progress() {
 
           {raw.length === 0 ? (
             <Text style={[type.caption, { color: theme.textMuted, marginTop: space.md }]}>
-              No weigh-ins yet. It takes about five before a slope means anything.
+              No weigh-ins yet. The trend line starts after a few weigh-ins.
             </Text>
           ) : (
             <WeightChart trend={visible} />
@@ -183,9 +185,10 @@ export default function Progress() {
           ))}
           <ChangeRow label="All time" lbs={changeOver(trend, Number.POSITIVE_INFINITY)} />
           <Text style={[type.caption, { color: theme.textFaint, marginTop: space.md, lineHeight: 18 }]}>
-            Measured on the trend line, not raw weigh-ins — a 3 lb overnight swing is water, and
-            reporting it as a change would be reporting noise as progress.
+            Measured on the trend line, not on single weigh-ins, because body weight goes up and down
+            from day to day.
           </Text>
+          <SourcesLink screen="progress" note={false} />
         </View>
 
         <View style={[styles.card, { backgroundColor: theme.bgSunken }]}>
@@ -207,9 +210,9 @@ export default function Progress() {
             </View>
             <BmiScale value={bodyBmi} />
             <Text style={[type.caption, { color: theme.textFaint, marginTop: space.md, lineHeight: 18 }]}>
-              BMI cannot tell muscle from fat and says nothing about an individual's health. It is
-              here because it is a common reference point, not because it is a verdict.
+              {BMI_NOTE}
             </Text>
+            <SourcesLink screen="progress" />
           </View>
         ) : null}
 
@@ -220,6 +223,7 @@ export default function Progress() {
             <Text style={[type.caption, { color: theme.textMuted }]}>
               {goal.adaptive ? 'Adapting from your own trend and intake.' : 'Fixed — you set this by hand.'}
             </Text>
+            <SourcesLink screen="progress" />
           </View>
         ) : null}
       </ScrollView>
@@ -316,11 +320,12 @@ function WeightChart({ trend }: { trend: TrendPoint[] }) {
   )
 }
 
+/** The CDC adult BMI categories (src/health-sources.ts, topic "bmi"). */
 function bmiBand(v: number): string {
   if (v < 18.5) return 'Underweight'
-  if (v < 25) return 'Healthy'
+  if (v < 25) return 'Healthy weight'
   if (v < 30) return 'Overweight'
-  return 'Obese'
+  return 'Obesity'
 }
 
 function BmiScale({ value }: { value: number }) {

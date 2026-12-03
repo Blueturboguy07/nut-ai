@@ -3,6 +3,8 @@ import {
   computeMacros,
   computeTrend,
   isDayCompleteEnough,
+  adaptiveTargetWithFloor,
+  sexOf,
   trendSlopeLbPerWeek,
   updateAdaptiveTdee,
   type Goal,
@@ -522,11 +524,17 @@ export async function runAdaptive(now: number): Promise<AdaptiveOutcome> {
     }
   }
 
+  // The same lowest target as the plan (packages/goals safeFloor: 1,200 kcal,
+  // 1,500 for men, and never under 1.2 x the calories at rest). App Store
+  // 1.4.1 (Dec 2026): onboarding says Nut AI never sets a target below it,
+  // so the adaptive loop may not either.
+  const profile = await h.get<{ sex: string | null }>('SELECT sex FROM user_profile WHERE id = 1')
+  const target = adaptiveTargetWithFloor(result.newTdee, sexOf(profile?.sex), goal.bmr)
+
   // Macros re-derive from the new target so protein tracks the body, not the
   // budget, and carbs stay the single derived remainder.
-  const profile = await h.get<{ height_cm: number }>('SELECT height_cm FROM user_profile WHERE id = 1')
   const latestKg = points[points.length - 1]?.weightKg ?? 80
-  const macros = computeMacros(result.newTdee, latestKg, goal.goalType)
+  const macros = computeMacros(target.target, latestKg, goal.goalType)
 
   await h.run(
     `INSERT INTO goals
@@ -537,9 +545,9 @@ export async function runAdaptive(now: number): Promise<AdaptiveOutcome> {
       now,
       goal.goalType,
       null,
+      target.target,
       result.newTdee,
-      result.newTdee,
-      0,
+      target.floorApplied ? 1 : 0,
       macros.protein_g,
       macros.fat_g,
       macros.carbs_g,
@@ -547,13 +555,11 @@ export async function runAdaptive(now: number): Promise<AdaptiveOutcome> {
       result.observedTdee,
     ],
   )
-  void profile
-
   return {
     ran: true,
     reason: 'Target updated.',
     previousKcal: goal.targetKcal,
-    newKcal: result.newTdee,
+    newKcal: target.target,
     surfaced: true,
     explanation: result.explanation,
   }

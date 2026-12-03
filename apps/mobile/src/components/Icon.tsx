@@ -71,6 +71,8 @@ export type IconName =
   | 'dot1'
   | 'dot3'
   | 'dot6'
+  | 'info'
+  | 'external'
 
 export interface IconProps {
   name: IconName
@@ -475,6 +477,23 @@ function render(name: IconName, c: string, s: Common) {
           <Circle cx="15.5" cy="12" r="1.8" />
           <Circle cx="8.5" cy="17.5" r="1.8" />
           <Circle cx="15.5" cy="17.5" r="1.8" />
+        </G>
+      )
+    case 'info':
+      // An "i" in a circle: the sources of a health number.
+      return (
+        <G>
+          <Circle {...s} cx="12" cy="12" r="8.5" />
+          <Path {...s} d="M12 11v5.5" />
+          <Circle cx="12" cy="7.8" r="1.1" fill={c} stroke="none" />
+        </G>
+      )
+    case 'external':
+      // A box with an arrow out of it: a link that opens a web page.
+      return (
+        <G>
+          <Path {...s} d="M13.5 4.5h6v6M19.5 4.5 11 13" />
+          <Path {...s} d="M17.5 13.5v4a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h4" />
         </G>
       )
   }

@@ -25,6 +25,7 @@ import {
 import { useTheme } from '../../src/theme/ThemeProvider'
 import { markFirstScreenReady } from '../../src/components/LaunchScreen'
 import { StatusBarScrim } from '../../src/components/StatusBarScrim'
+import { SourcesLink } from '../../src/components/SourcesLink'
 import { APP_NAME } from '../../src/inference/publik-copy'
 import { radius, space, tap, tapIcon, type } from '../../src/theme/tokens'
 
@@ -159,6 +160,10 @@ export default function Home() {
             <MacroCard label="Carbs" icon="carbs" eaten={totals.carbs_g} target={goal.carbs_g} color={theme.carbs} />
             <MacroCard label="Fat" icon="fat" eaten={totals.fat_g} target={goal.fat_g} color={theme.fat} />
           </View>
+          {/* App Store 1.4.1 (Dec 2026): the sources of the target, one tap away. */}
+          <View style={{ marginTop: space.xs }}>
+            <SourcesLink screen="home" />
+          </View>
         </View>
 
         {/* Adaptive target status — always legible, never a silent change. */}
@@ -221,6 +226,7 @@ export default function Home() {
               <Text style={[type.caption, { color: theme.textMuted, marginTop: space.sm, lineHeight: 19 }]}>
                 Calories burned are an estimate. They do not change your daily target.
               </Text>
+              <SourcesLink screen="exercise" note={false} />
             </View>
           </View>
         ) : null}

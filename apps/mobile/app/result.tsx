@@ -35,6 +35,7 @@ import {
 import { useTheme } from '../src/theme/ThemeProvider'
 import { KEYBOARD_DONE_ID, KeyboardDoneBar } from '../src/components/KeyboardDone'
 import { MIN_TAP_TARGET, radius, space, tap, tapIcon, type } from '../src/theme/tokens'
+import { RESULT_VALUES_LINE } from '../src/health-sources'
 
 /**
  * The result screen.
@@ -272,6 +273,9 @@ export default function Result() {
           )
         })}
 
+        <Text style={[type.caption, { color: theme.textMuted, marginTop: space.lg, lineHeight: 19 }]}>
+          {RESULT_VALUES_LINE}
+        </Text>
         <AiResultLinks source="result" />
       </ScrollView>
       <StatusBarScrim />
