@@ -312,13 +312,19 @@ jobs:
           LOG="$RUNNER_TEMP/store-launch.log"
           SIMCTL_CHILD_OS_ACTIVITY_DT_MODE=1 xcrun simctl launch --console-pty --terminate-running-process "$UDID" com.nutai.app > "$LOG" 2>&1 &
           PID=$!
-          # A crash at start ends the process; 25 seconds covers the start and
-          # the first import of the bundled food database.
-          sleep 25
+          # A crash at start ends the process. The start line comes after the
+          # start and the first import of the bundled food database: about 22 s
+          # on a fast runner, later on a slow one (Dec 3 2026: two runs missed
+          # a fixed 25 s wait), so wait for it up to 120 s.
+          for i in $(seq 1 120); do
+            grep -q 'publik storefront:' "$LOG" && break
+            kill -0 "$PID" 2>/dev/null || break
+            sleep 1
+          done
           if kill -0 "$PID" 2>/dev/null; then
-            echo "The store build is running after 25 s."
+            echo "The store build is running after $i s."
           else
-            echo "The store build is not running after 25 s. Log:"; cat "$LOG"; exit 1
+            echo "The store build is not running after $i s. Log:"; cat "$LOG"; exit 1
           fi
           # The purchase rule on a simulator (blind test round 2, N1): the
           # storefront is unknown, so no "Get a plan" button anywhere, and the
