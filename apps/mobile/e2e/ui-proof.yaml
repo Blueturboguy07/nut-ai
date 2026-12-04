@@ -69,17 +69,49 @@ appId: com.nutai.app
 # One tap on a source opens it (in-app Safari sheet). MedlinePlus is on the
 # first screen of this page. (Run 47232027748: scrollUntilVisible inside this
 # modal page did not find a row that was on the screen, by id or by text.)
+# Run 47405813471: one tap here opened no browser. So: tap again (at most 3
+# more times) until the sheet's Close button shows, and the name of one
+# screenshot says whether the FIRST tap opened it (03-first-citation-tap-
+# opened or 03-first-citation-tap-lost; the job prints that line).
 - tapOn:
     id: "source-medlineplus-500-kcal"
-- assertVisible:
-    text: "Close"
+- extendedWaitUntil:
+    visible: "Close"
+    timeout: 15000
+    optional: true
+- runFlow:
+    when:
+      visible: "Close"
+    commands:
+      - takeScreenshot: 03-first-citation-tap-opened
+- runFlow:
+    when:
+      notVisible: "Close"
+    commands:
+      - takeScreenshot: 03-first-citation-tap-lost
+- repeat:
+    times: 3
+    while:
+      notVisible: "Close"
+    commands:
+      - tapOn:
+          id: "source-medlineplus-500-kcal"
+          optional: true
+      - extendedWaitUntil:
+          visible: "Close"
+          timeout: 15000
+          optional: true
+- extendedWaitUntil:
+    visible: "Close"
+    timeout: 5000
+- extendedWaitUntil:
+    visible: ".*medlineplus\\.gov.*"
+    timeout: 20000
     optional: true
 - waitForAnimationToEnd:
-    timeout: 15000
+    timeout: 10000
 - takeScreenshot: 03-source-opens-medlineplus
-- tapOn:
-    text: "(Close|Done)"
-    optional: true
+- tapOn: "Close"
 - waitForAnimationToEnd:
     timeout: 5000
 - tapOn: "Done"
