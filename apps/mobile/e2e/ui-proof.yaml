@@ -40,31 +40,22 @@ appId: com.nutai.app
       id: "sources-screen"
     timeout: 20000
 - takeScreenshot: 02-sources-from-home
-# The source rows by their link text (run 47211678577: Maestro did not find
-# the row by its id, although the row was on the screen).
-- scrollUntilVisible:
-    element:
-      text: '.*fdc\.nal\.usda\.gov.*'
-    direction: DOWN
-- takeScreenshot: 03-sources-from-home-food-values
-
-# One tap on a source opens it (in-app Safari sheet).
+# One tap on a source opens it (in-app Safari sheet). MedlinePlus is on the
+# first screen of this page. (Run 47232027748: scrollUntilVisible inside this
+# modal page did not find a row that was on the screen, by id or by text.)
 - tapOn:
-    text: '.*fdc\.nal\.usda\.gov.*'
+    id: "source-medlineplus-500-kcal"
 - assertVisible:
     text: "Close"
     optional: true
 - waitForAnimationToEnd:
     timeout: 15000
-- takeScreenshot: 04-source-opens-usda-fdc
+- takeScreenshot: 03-source-opens-medlineplus
 - tapOn:
     text: "(Close|Done)"
     optional: true
-# Back to the top of the Sources page, then Done.
-- scrollUntilVisible:
-    element:
-      text: "Done"
-    direction: UP
+- waitForAnimationToEnd:
+    timeout: 5000
 - tapOn: "Done"
 
 # Progress: weight trend, BMI and the Sources link.

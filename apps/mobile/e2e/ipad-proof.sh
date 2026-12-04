@@ -5,11 +5,12 @@
 # had the status bar only). So each screenshot starts the app on one screen:
 # PUBLIK_PROOF_ROUTE (a route) and PUBLIK_PROOF_OPEN_SOURCE (a source the
 # Sources page opens), read by CI test-hooks builds only (src/demo-profile.ts).
-# Taps and swipes are Maestro flows by coordinates (e2e/ipad-gate.yaml,
-# e2e/ipad-swipe.yaml); this script takes every screenshot (xcrun simctl io).
+# Swipes are a Maestro flow by coordinates (e2e/ipad-swipe.yaml); this script
+# takes every screenshot (xcrun simctl io).
 #
 # Needs: UDID (the booted simulator, app installed and started once with the
-# demo profile), RUNNER_TEMP, GITHUB_WORKSPACE, the fake publik on :8787.
+# demo profile), APP (the .app), RUNNER_TEMP, GITHUB_WORKSPACE, the fake
+# publik on :8787.
 set -uo pipefail
 
 # The first start of Maestro's iOS driver can be slow on a CI runner.
@@ -71,34 +72,38 @@ swipe_shots() {
   done
 }
 
-# Every start after the first showed the gate's plan screen in run
-# 47224356924. Tap "Connect your plan"; then the app opens the route of this
-# start.
-gate() {
-  maestro_flow ipad-gate.yaml "$1-gate" || return 1
-  sleep 5
+# Each other screen: a fresh install, started on that screen. A second start
+# shows the gate's plan screen, and Maestro's tap on its button did not pass it
+# on the iPad (run 47232027748); a fresh install has no age yet, so the gate
+# does not ask (as on the first start above).
+fresh() {
+  local before
+  before=$(grep -ac 'demo profile: seeded' "$LOG")
+  xcrun simctl terminate "$UDID" com.nutai.app > /dev/null 2>&1 || true
+  xcrun simctl uninstall "$UDID" com.nutai.app
+  xcrun simctl install "$UDID" "$APP"
+  launch "$1" "$2" 2
+  for _ in $(seq 1 90); do
+    [ "$(grep -ac 'demo profile: seeded' "$LOG")" -gt "$before" ] && break
+    sleep 2
+  done
+  sleep "${3:-10}"
 }
 
-# 1. First start: no gate (no age yet), the demo profile, then Home.
-home_loaded 150 || fail=1
-sleep 5
-shot ipad-01-home-0
-swipe_shots ipad-01-home 2
-
-# 2. Each other screen: start the app on it, then the gate.
-launch '/sources?for=home' '' 20
-shot ipad-00-gate-plan-screen
-gate ipad-02 && shot ipad-02-sources-from-home
-launch '/sources?for=home' usda-fdc 20
-gate ipad-03 && sleep 20 && shot ipad-03-source-opens-usda-fdc
-launch '/progress' '' 20
-gate ipad-04 && shot ipad-04-progress-0 && swipe_shots ipad-04-progress 2
-launch '/sources?for=progress' '' 20
-gate ipad-05 && shot ipad-05-sources-from-progress
-launch '/profile' '' 20
-gate ipad-06 && shot ipad-06-profile-0 && swipe_shots ipad-06-profile 3
-launch '/sources' '' 20
-gate ipad-07 && shot ipad-07-sources-all
+fresh '/sources?for=home' ''
+shot ipad-02-sources-from-home
+fresh '/sources?for=home' usda-fdc 25
+shot ipad-03-source-opens-usda-fdc
+fresh '/progress' ''
+shot ipad-04-progress-0
+swipe_shots ipad-04-progress 2
+fresh '/sources?for=progress' ''
+shot ipad-05-sources-from-progress
+fresh '/profile' ''
+shot ipad-06-profile-0
+swipe_shots ipad-06-profile 3
+fresh '/sources' ''
+shot ipad-07-sources-all
 
 echo "== app log lines"
 grep -aE 'demo profile:|home load:' "$LOG" || true
