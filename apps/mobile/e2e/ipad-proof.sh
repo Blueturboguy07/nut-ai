@@ -8,8 +8,7 @@
 # Swipes are a Maestro flow by coordinates (e2e/ipad-swipe.yaml); this script
 # takes every screenshot (xcrun simctl io).
 #
-# Needs: UDID (the booted simulator, app installed and started once with the
-# demo profile), APP (the .app), RUNNER_TEMP, GITHUB_WORKSPACE, the fake
+# Needs: UDID (the booted simulator, app installed), APP (the .app), RUNNER_TEMP, GITHUB_WORKSPACE, the fake
 # publik on :8787.
 set -uo pipefail
 
@@ -23,15 +22,6 @@ API=http://127.0.0.1:8787/api/v1
 fail=0
 cd "$OUT"
 
-# The first start writes the demo profile, then Home reads its goal.
-home_loaded() {
-  for _ in $(seq 1 "$1"); do
-    grep -aqE 'home load: goal [0-9]' "$LOG" && return 0
-    sleep 2
-  done
-  echo "Home did not load: no 'home load: goal' line in app-console.log"
-  return 1
-}
 
 # Start the app on one screen: $1 route ('' for Home), $2 source id, $3 seconds.
 launch() {
@@ -65,46 +55,74 @@ maestro_flow() {
   return 1
 }
 
-# After each swipe up, a screenshot: $1 name, $2 number of swipes.
+# After each swipe up, a screenshot: $1 name, $2 number of swipes, $3 the flow.
 swipe_shots() {
   for k in $(seq 1 "$2"); do
-    maestro_flow ipad-swipe.yaml "$1-$k" && shot "$1-$k"
+    maestro_flow "${3:-ipad-swipe.yaml}" "$1-$k" && shot "$1-$k"
   done
+}
+
+# The pixels of the page area (no status bar) of a screenshot, as a checksum.
+page_sum() {
+  sips -s format bmp -c 1000 1200 --cropOffset 400 200 "$OUT/$1.png" --out "$OUT/crop.bmp" > /dev/null 2>&1
+  md5 -q "$OUT/crop.bmp"
 }
 
 # Each other screen: a fresh install, started on that screen. A second start
 # shows the gate's plan screen, and Maestro's tap on its button did not pass it
 # on the iPad (run 47232027748); a fresh install has no age yet, so the gate
 # does not ask (as on the first start above).
+#
+# The seed runs after the gate. On a slow simulator the gate's first call to
+# the fake publik can pass its 15 s limit: the gate then shows "publik is not
+# reachable" and Retry, and no seed line comes (run 47260827388, first start:
+# the JS started 12 s after the process). So with no seed line, one more try.
 fresh() {
-  local before
-  before=$(grep -ac 'demo profile: seeded' "$LOG")
-  xcrun simctl terminate "$UDID" com.nutai.app > /dev/null 2>&1 || true
-  xcrun simctl uninstall "$UDID" com.nutai.app
-  xcrun simctl install "$UDID" "$APP"
-  launch "$1" "$2" 2
-  for _ in $(seq 1 90); do
-    [ "$(grep -ac 'demo profile: seeded' "$LOG")" -gt "$before" ] && break
-    sleep 2
+  local before seeded
+  for attempt in 1 2; do
+    before=$(grep -ac 'demo profile: seeded' "$LOG")
+    xcrun simctl terminate "$UDID" com.nutai.app > /dev/null 2>&1 || true
+    xcrun simctl uninstall "$UDID" com.nutai.app
+    xcrun simctl install "$UDID" "$APP"
+    launch "$1" "$2" 2
+    seeded=0
+    for _ in $(seq 1 60); do
+      if [ "$(grep -ac 'demo profile: seeded' "$LOG")" -gt "$before" ]; then seeded=1; break; fi
+      sleep 2
+    done
+    if [ "$seeded" = 1 ]; then
+      sleep "${3:-10}"
+      return 0
+    fi
+    echo "No demo profile line for '$1' (attempt $attempt)"
+    shot "no-seed-$attempt-$(echo "$1" | tr -c 'a-z0-9\n' '-')"
   done
-  sleep "${3:-10}"
+  fail=1
+  return 1
 }
 
-# 1. The first start (job step before): the demo profile, then Home.
-home_loaded 150 || fail=1
-sleep 5
-shot ipad-01-home-0
-swipe_shots ipad-01-home 2
+# 1. Home, from a fresh install too (the first start in the job step before
+# can stop at the gate on a slow simulator, see fresh above).
+fresh '' ''
+shot ipad-01-home
 
 # 2. Each other screen from a fresh install.
 fresh '/sources?for=home' ''
 shot ipad-02-sources-from-home
-fresh '/sources?for=home' usda-fdc 25
-shot ipad-03-source-opens-usda-fdc
+# The Sources page opens the source as it appears, and the in-app browser
+# did not always come up (run 47260827388): then the page area is the same
+# as in ipad-02, so try again (at most 3 starts).
+for try in 1 2 3; do
+  fresh '/sources?for=home' usda-fdc 25
+  shot ipad-03-source-opens-usda-fdc
+  [ "$(page_sum ipad-03-source-opens-usda-fdc)" != "$(page_sum ipad-02-sources-from-home)" ] && break
+  echo "The source did not open (try $try)"
+  [ "$try" = 3 ] && fail=1
+done
 fresh '/progress' ''
 shot ipad-04-progress-0
-# BMI and the Sources link are lower down (run 47251541336: 2 swipes did not reach them).
-swipe_shots ipad-04-progress 6
+# BMI and its Sources link are at the end of Progress.
+swipe_shots ipad-04-progress 4 ipad-swipe-long.yaml
 fresh '/sources?for=progress' ''
 shot ipad-05-sources-from-progress
 fresh '/profile' ''
@@ -112,6 +130,12 @@ shot ipad-06-profile-0
 swipe_shots ipad-06-profile 3
 fresh '/sources' ''
 shot ipad-07-sources-all
+# Two more screens whose Sources link shows with no swipe.
+fresh '/log-weight' ''
+shot ipad-08-log-weight-sources-link
+fresh '/edit-goals' ''
+shot ipad-09-edit-goals-sources-link
+rm -f "$OUT/crop.bmp"
 
 echo "== app log lines"
 grep -aE 'demo profile:|home load:' "$LOG" || true

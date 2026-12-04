@@ -52,6 +52,11 @@ on:
   push:
     branches: [signin-gate]
   workflow_dispatch:
+    inputs:
+      proof_devices:
+        description: 'ui-proof devices, as JSON (["iphone","ipad"], ["ipad"] or ["iphone"])'
+        required: false
+        default: '["iphone","ipad"]'
 
 permissions:
   contents: read
@@ -360,7 +365,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [iphone, ipad]
+        device: ${{ fromJSON(inputs.proof_devices || '["iphone","ipad"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

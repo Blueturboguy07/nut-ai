@@ -1,0 +1,11 @@
+# iPad proof helper (e2e/ipad-proof.sh): one long, fast swipe up, by
+# coordinates, for Progress. The short swipe (ipad-swipe.yaml) moved Progress
+# on only 2 of 6 swipes in run 47260827388. The start (80%) is above the tab bar.
+appId: com.nutai.app
+---
+- swipe:
+    start: 50%, 80%
+    end: 50%, 20%
+    duration: 500
+- waitForAnimationToEnd:
+    timeout: 3000
