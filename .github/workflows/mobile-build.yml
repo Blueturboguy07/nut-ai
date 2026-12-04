@@ -444,13 +444,47 @@ jobs:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: '300000'
         run: |
           set -o pipefail
-          for attempt in 1 2; do
-            if maestro --device "$UDID" test "$GITHUB_WORKSPACE/apps/mobile/e2e/ui-proof.yaml" 2>&1 | tee maestro.log; then exit 0; fi
-            # Again only when the driver did not start: then no step ran.
-            grep -q 'iOS driver not ready in time' maestro.log || exit 1
-            mv maestro.log "maestro-driver-timeout-$attempt.log"
-          done
-          exit 1
+          E2E="$GITHUB_WORKSPACE/apps/mobile/e2e"
+          # A Maestro flow: $1 flow, $2 log. Again only when the driver did
+          # not start: then no step ran.
+          flow() {
+            for attempt in 1 2; do
+              if maestro --device "$UDID" test "$E2E/$1" 2>&1 | tee "$2"; then return 0; fi
+              grep -q 'iOS driver not ready in time' "$2" || return 1
+              mv "$2" "driver-timeout-$attempt-$2"
+            done
+            return 1
+          }
+          # The fake publik again, with another wallet fixture ($1).
+          fake() {
+            pkill -f 'fake-publik.mjs' || true
+            sleep 1
+            node "$GITHUB_WORKSPACE/apps/mobile/scripts/fake-publik.mjs" 8787 "$1" >> fake-publik.log 2>&1 &
+            for i in $(seq 1 30); do
+              curl -sf -o /dev/null http://127.0.0.1:8787/api/v1/wallet && return 0
+              sleep 1
+            done
+            return 1
+          }
+          fail=0
+          flow ui-proof.yaml maestro.log || fail=1
+          # Cancel plan, tapped by its testID (Maestro taps do not reach the
+          # app's window on the iPad, run 47336940384). Each tap reads GET
+          # /wallet again (profile.tsx cancelPlan); the markers in
+          # fake-publik.log show that read.
+          fake prepaid || fail=1
+          flow cancel-plan-1-row.yaml maestro-cancel-1.log || fail=1
+          echo "fake publik: -- tap 1 (prepaid wallet) --" >> fake-publik.log
+          flow cancel-plan-2-no-plan.yaml maestro-cancel-2.log || fail=1
+          xcrun simctl io "$UDID" screenshot c2-cancel-plan-no-plan-simctl.png || true
+          echo "fake publik: -- after tap 1 --" >> fake-publik.log
+          fake plan || fail=1
+          echo "fake publik: -- tap 2 (plan wallet) --" >> fake-publik.log
+          flow cancel-plan-3-with-plan.yaml maestro-cancel-3.log || fail=1
+          xcrun simctl io "$UDID" screenshot c3-cancel-plan-with-plan-simctl.png || true
+          echo "fake publik: -- after tap 2 --" >> fake-publik.log
+          cat fake-publik.log
+          exit "$fail"
       - name: One screen per start (iPad; Maestro cannot read the iPhone app's window)
         if: matrix.device == 'ipad'
         working-directory: ${{ runner.temp }}/proof

@@ -47,9 +47,9 @@ shot() {
 # A Maestro flow, tried twice (run 47211678577: the first start of its iOS
 # driver timed out once, and one flow stopped after its first screenshot).
 maestro_flow() {
-  local flow=$1 name=$2 point=${3:-50%,50%}
+  local flow=$1 name=$2
   for attempt in 1 2; do
-    if maestro --device "$UDID" test -e NAME="$name" -e POINT="$point" "$E2E/$flow" > "$OUT/maestro-$name-$attempt.log" 2>&1; then
+    if maestro --device "$UDID" test -e NAME="$name" "$E2E/$flow" > "$OUT/maestro-$name-$attempt.log" 2>&1; then
       return 0
     fi
     echo "Maestro $flow failed for $name (attempt $attempt):"
@@ -70,27 +70,6 @@ swipe_shots() {
 # whole line). Prints "x%,y%"; fails if the line is not there.
 text_at() {
   [ -x "$FIND" ] && "$FIND" "$OUT/$1.png" "$2"
-}
-
-# A tap by coordinates, then a screenshot: $1 "x%,y%", $2 name, $3 seconds.
-tap_shot() {
-  maestro_flow ipad-tap.yaml "$2" "$1" && sleep "${3:-5}"
-  shot "$2"
-}
-
-# The fake publik again, with another wallet fixture: $1 plan or prepaid.
-# The Cancel plan row reads GET /wallet again at each tap (profile.tsx cancelPlan).
-fake_publik() {
-  pkill -f 'fake-publik.mjs' > /dev/null 2>&1 || true
-  sleep 1
-  nohup node "$GITHUB_WORKSPACE/apps/mobile/scripts/fake-publik.mjs" 8787 "$1" >> "$OUT/fake-publik.log" 2>&1 &
-  for _ in $(seq 1 30); do
-    curl -sf -o /dev/null "$API/wallet" && return 0
-    sleep 1
-  done
-  echo "The fake publik ($1) did not start"
-  fail=1
-  return 1
 }
 
 # The pixels of the page area (no status bar) of a screenshot, as a checksum.
@@ -177,25 +156,11 @@ done
 if [ -z "$row" ]; then
   echo "The Cancel plan row did not come on screen"
   fail=1
-else
-  # A tap with no plan (prepaid wallet): the "No plan to cancel" message.
-  fake_publik prepaid
-  for try in 1 2; do
-    tap_shot "$row" ipad-10-cancel-plan-tap-no-plan 6
-    text_at ipad-10-cancel-plan-tap-no-plan "No plan to cancel" > /dev/null && break
-    echo "No 'No plan to cancel' message (try $try)"
-    [ "$try" = 2 ] && fail=1
-  done
-  ok=$(text_at ipad-10-cancel-plan-tap-no-plan "=OK") && tap_shot "$ok" ipad-10b-message-closed 3
-  # A tap with a plan (plan wallet): the cancel link in the in-app browser.
-  fake_publik plan
-  for try in 1 2; do
-    tap_shot "$row" ipad-11-cancel-plan-tap-with-plan 15
-    [ "$(page_sum ipad-11-cancel-plan-tap-with-plan)" != "$(page_sum ipad-06-profile-cancel-plan-row)" ] && break
-    echo "The cancel link did not open (try $try)"
-    [ "$try" = 2 ] && fail=1
-  done
 fi
+# No tap on the row here. Maestro's coordinate taps do not reach the iPhone
+# app's window on the iPad (run 47336940384: two taps on the row, and the
+# fake publik got no GET /wallet, which each tap makes). The iPhone flow
+# (e2e/ui-proof.yaml) taps the row by its testID and checks both results.
 fresh '/sources' ''
 shot ipad-07-sources-all
 # Two more screens whose Sources link shows with no swipe.

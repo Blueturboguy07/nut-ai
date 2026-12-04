@@ -1,9 +1,0 @@
-# iPad proof helper (e2e/ipad-proof.sh): one tap by coordinates, POINT
-# ("x%,y%") from the Vision text reader (e2e/find-text.swift), as Maestro
-# cannot read the iPhone app's window on the iPad.
-appId: com.nutai.app
----
-- tapOn:
-    point: ${POINT}
-- waitForAnimationToEnd:
-    timeout: 5000

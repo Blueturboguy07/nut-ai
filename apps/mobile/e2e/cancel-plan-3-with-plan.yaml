@@ -1,0 +1,21 @@
+# App Store 1.4.1 proof, iPhone, part 3 of 3: close the message, then a tap on
+# Cancel plan when the fake publik's wallet has a plan: the cancel link
+# (https://publikhq.com/settings/billing/cancel) in the in-app browser sheet.
+appId: com.nutai.app
+---
+- tapOn: "OK"
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn:
+    id: "profile-cancel-plan"
+- extendedWaitUntil:
+    visible: "(Close|Done)"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: ".*publikhq\\.com.*"
+    timeout: 30000
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: c3-cancel-plan-with-plan
+- assertVisible: ".*publikhq\\.com.*"

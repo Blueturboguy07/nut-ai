@@ -1,0 +1,25 @@
+# App Store 1.4.1 proof (Dec 2026), iPhone: the Cancel plan row, part 1 of 3
+# (mobile-build.yml, job ui-proof, device iphone). Profile, scrolled to the
+# row by its testID. No tap yet: the job writes a marker into
+# fake-publik.log before each tap, so the GET /wallet that a tap makes
+# (profile.tsx cancelPlan) is easy to see.
+appId: com.nutai.app
+---
+- tapOn:
+    text: "Done"
+    optional: true
+- extendedWaitUntil:
+    visible: "(Connect your plan|Use my own key|Progress)"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Use my own key"
+    commands:
+      - tapOn: "Connect your plan"
+- tapOn: "Profile"
+- scrollUntilVisible:
+    element:
+      id: "profile-cancel-plan"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: c1-profile-cancel-plan-row
