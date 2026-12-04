@@ -1,16 +1,85 @@
 # App Store 1.4.1 proof, iPhone, part 3 of 3: close the message, then a tap on
 # Cancel plan when the fake publik's wallet has a plan: the cancel link
 # (https://publikhq.com/settings/billing/cancel) in the in-app browser sheet.
+# Run 47425224722: the tap on OK was lost, the message stayed, and the next
+# tap went to the message's dimmed background. So each tap here is repeated
+# (bounded) until its result shows; a screenshot name says whether the FIRST
+# tap worked (tap-log-...-first-ok, -first-lost or -first-sheet-blank).
 appId: com.nutai.app
 ---
 - tapOn: "OK"
-- waitForAnimationToEnd:
+- extendedWaitUntil:
+    notVisible: "No plan to cancel"
     timeout: 5000
+    optional: true
+- runFlow:
+    when:
+      notVisible: "No plan to cancel"
+    commands:
+      - takeScreenshot: tap-log-alert-ok-first-ok
+- runFlow:
+    when:
+      visible: "No plan to cancel"
+    commands:
+      - takeScreenshot: tap-log-alert-ok-first-lost
+# Also closes a second message if a repeated tap in part 2 made one.
+- repeat:
+    times: 4
+    while:
+      visible: "No plan to cancel"
+    commands:
+      - tapOn:
+          text: "OK"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 3000
+- assertNotVisible: "No plan to cancel"
 - tapOn:
     id: "profile-cancel-plan"
 - extendedWaitUntil:
     visible: "(Close|Done)"
-    timeout: 120000
+    timeout: 30000
+    optional: true
+- runFlow:
+    when:
+      visible: "(Close|Done)"
+    commands:
+      - takeScreenshot: tap-log-cancel-plan-first-ok
+- runFlow:
+    when:
+      notVisible: "(Close|Done)"
+      visible:
+        id: "profile-cancel-plan"
+    commands:
+      - takeScreenshot: tap-log-cancel-plan-first-lost
+- runFlow:
+    when:
+      notVisible: "(Close|Done)"
+    commands:
+      - runFlow:
+          when:
+            notVisible:
+              id: "profile-cancel-plan"
+          commands:
+            - takeScreenshot: tap-log-cancel-plan-first-sheet-blank
+# Again only while Profile still shows (the sheet can open white and slow).
+- repeat:
+    times: 2
+    while:
+      notVisible: "(Close|Done)"
+      visible:
+        id: "profile-cancel-plan"
+    commands:
+      - tapOn:
+          id: "profile-cancel-plan"
+          optional: true
+      - extendedWaitUntil:
+          visible: "(Close|Done)"
+          timeout: 30000
+          optional: true
+- extendedWaitUntil:
+    visible: "(Close|Done)"
+    timeout: 240000
 - extendedWaitUntil:
     visible: ".*publikhq\\.com.*"
     timeout: 30000

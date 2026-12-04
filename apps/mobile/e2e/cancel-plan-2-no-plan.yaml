@@ -1,9 +1,37 @@
 # App Store 1.4.1 proof, iPhone, part 2 of 3: a tap on Cancel plan when the
 # fake publik's wallet is prepaid (no plan): the "No plan to cancel" message.
+# More taps (at most 2) if the first is lost; the name of one screenshot says
+# whether the FIRST tap worked (tap-log-cancel-prepaid-first-ok or -lost).
 appId: com.nutai.app
 ---
 - tapOn:
     id: "profile-cancel-plan"
+- extendedWaitUntil:
+    visible: "No plan to cancel"
+    timeout: 20000
+    optional: true
+- runFlow:
+    when:
+      visible: "No plan to cancel"
+    commands:
+      - takeScreenshot: tap-log-cancel-prepaid-first-ok
+- runFlow:
+    when:
+      notVisible: "No plan to cancel"
+    commands:
+      - takeScreenshot: tap-log-cancel-prepaid-first-lost
+- repeat:
+    times: 2
+    while:
+      notVisible: "No plan to cancel"
+    commands:
+      - tapOn:
+          id: "profile-cancel-plan"
+          optional: true
+      - extendedWaitUntil:
+          visible: "No plan to cancel"
+          timeout: 20000
+          optional: true
 - extendedWaitUntil:
     visible: "No plan to cancel"
     timeout: 20000

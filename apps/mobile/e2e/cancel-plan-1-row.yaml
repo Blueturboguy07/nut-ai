@@ -17,7 +17,9 @@ appId: com.nutai.app
     while:
       visible: "Retry"
     commands:
-      - tapOn: "Retry"
+      - tapOn:
+          text: "Retry"
+          optional: true
       - extendedWaitUntil:
           visible: "(Connect your plan|Use my own key|Progress|Retry)"
           timeout: 60000

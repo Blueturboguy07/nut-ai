@@ -468,8 +468,6 @@ jobs:
           }
           fail=0
           flow ui-proof.yaml maestro.log || fail=1
-          # Did the first tap on the citation open the browser (ui-proof.yaml)?
-          grep -hoE '03-first-citation-tap-(opened|lost|sheet-blank)\.\.\. COMPLETED' maestro.log | head -1 | sed 's/^/First citation tap: /' || true
           # Cancel plan, tapped by its testID (Maestro taps do not reach the
           # app's window on the iPad, run 47336940384). Each tap reads GET
           # /wallet again (profile.tsx cancelPlan); the markers in
@@ -486,6 +484,9 @@ jobs:
           xcrun simctl io "$UDID" screenshot c3-cancel-plan-with-plan-simctl.png || true
           echo "fake publik: -- after tap 2 --" >> fake-publik.log
           cat fake-publik.log
+          # Did the FIRST tap of each tap step work (the flows' tap-log screenshots)?
+          grep -hoE 'Take screenshot tap-log-[a-z0-9-]+\.\.\. COMPLETED' maestro*.log \
+            | sed -E 's/Take screenshot tap-log-(.*)\.\.\. COMPLETED/First tap: \1/' | tee tap-log.txt || true
           exit "$fail"
       - name: One screen per start (iPad; Maestro cannot read the iPhone app's window)
         if: matrix.device == 'ipad'
@@ -498,6 +499,22 @@ jobs:
           xcrun simctl io "$UDID" screenshot 99-last.png || true
           grep -aE 'demo profile:|home load:' app-console.log || true
           ls -l
+      # The key screenshots only, small (JPEG, 900 px), for a quick look.
+      - name: Key screenshots (small)
+        if: always() && matrix.device == 'iphone'
+        run: |
+          mkdir -p "$RUNNER_TEMP/key"
+          for f in $(find ~/.maestro/tests -path '*takeScreenshot*' -name '*.png' ! -name 'tap-log-*') "$RUNNER_TEMP"/proof/*.png; do
+            [ -f "$f" ] && sips -s format jpeg -s formatOptions 70 -Z 900 "$f" --out "$RUNNER_TEMP/key/$(basename "${f%.png}").jpg" > /dev/null || true
+          done
+          cp "$RUNNER_TEMP/proof/tap-log.txt" "$RUNNER_TEMP/proof/fake-publik.log" "$RUNNER_TEMP/key/" 2>/dev/null || true
+          ls -l "$RUNNER_TEMP/key"
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.device == 'iphone'
+        with:
+          name: ui-proof-iphone-key
+          path: ${{ runner.temp }}/key
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: always()
         with:
