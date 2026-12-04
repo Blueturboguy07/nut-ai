@@ -361,7 +361,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && !cancelled()
     needs: ios-sim
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
