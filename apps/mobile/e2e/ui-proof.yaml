@@ -11,10 +11,23 @@
 # the status bar only).
 appId: com.nutai.app
 ---
-# The gate's plan screen if it shows (fake publik: a claimed phone with a plan).
+# On a busy simulator the gate's first call to the fake publik can pass its
+# 15 s limit: "publik is not reachable" and Retry (run 47395738763, while
+# Maestro's driver started). A person taps Retry; so does this flow.
 - extendedWaitUntil:
-    visible: "(Connect your plan|Use my own key|Progress)"
+    visible: "(Connect your plan|Use my own key|Progress|Retry)"
     timeout: 240000
+- repeat:
+    times: 3
+    while:
+      visible: "Retry"
+    commands:
+      - takeScreenshot: 00-gate-not-reachable-retry
+      - tapOn: "Retry"
+      - extendedWaitUntil:
+          visible: "(Connect your plan|Use my own key|Progress|Retry)"
+          timeout: 60000
+# The gate's plan screen if it shows (fake publik: a claimed phone with a plan).
 - runFlow:
     when:
       visible: "Use my own key"

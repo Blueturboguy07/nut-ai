@@ -9,8 +9,18 @@ appId: com.nutai.app
     text: "Done"
     optional: true
 - extendedWaitUntil:
-    visible: "(Connect your plan|Use my own key|Progress)"
+    visible: "(Connect your plan|Use my own key|Progress|Retry)"
     timeout: 60000
+# The gate's "publik is not reachable" screen on a busy simulator (see ui-proof.yaml).
+- repeat:
+    times: 3
+    while:
+      visible: "Retry"
+    commands:
+      - tapOn: "Retry"
+      - extendedWaitUntil:
+          visible: "(Connect your plan|Use my own key|Progress|Retry)"
+          timeout: 60000
 - runFlow:
     when:
       visible: "Use my own key"
