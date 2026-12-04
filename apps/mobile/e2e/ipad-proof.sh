@@ -90,13 +90,21 @@ fresh() {
   sleep "${3:-10}"
 }
 
+# 1. The first start (job step before): the demo profile, then Home.
+home_loaded 150 || fail=1
+sleep 5
+shot ipad-01-home-0
+swipe_shots ipad-01-home 2
+
+# 2. Each other screen from a fresh install.
 fresh '/sources?for=home' ''
 shot ipad-02-sources-from-home
 fresh '/sources?for=home' usda-fdc 25
 shot ipad-03-source-opens-usda-fdc
 fresh '/progress' ''
 shot ipad-04-progress-0
-swipe_shots ipad-04-progress 2
+# BMI and the Sources link are lower down (run 47251541336: 2 swipes did not reach them).
+swipe_shots ipad-04-progress 6
 fresh '/sources?for=progress' ''
 shot ipad-05-sources-from-progress
 fresh '/profile' ''

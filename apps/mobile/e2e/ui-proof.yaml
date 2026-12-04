@@ -33,8 +33,21 @@ appId: com.nutai.app
     direction: DOWN
     timeout: 90000
 - takeScreenshot: 01-home-sources-link
-- tapOn:
-    id: "sources-link-home"
+# Tap until the Sources page shows (run 47251541336: one tap while the
+# scroll was still moving did not open it).
+- waitForAnimationToEnd:
+    timeout: 5000
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        id: "sources-screen"
+    commands:
+      - tapOn:
+          id: "sources-link-home"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 5000
 - extendedWaitUntil:
     visible:
       id: "sources-screen"
@@ -68,8 +81,19 @@ appId: com.nutai.app
       id: "sources-link-progress"
     direction: DOWN
 - takeScreenshot: 06-progress-bmi-sources-link
-- tapOn:
-    id: "sources-link-progress"
+- waitForAnimationToEnd:
+    timeout: 5000
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        id: "sources-screen"
+    commands:
+      - tapOn:
+          id: "sources-link-progress"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 5000
 - extendedWaitUntil:
     visible:
       id: "sources-screen"
@@ -88,8 +112,19 @@ appId: com.nutai.app
       text: "Sources.*Health info.*"
     direction: DOWN
 - takeScreenshot: 08-profile-sources-row
-- tapOn:
-    text: "Sources.*Health info.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        id: "sources-screen"
+    commands:
+      - tapOn:
+          text: "Sources.*Health info.*"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 5000
 - extendedWaitUntil:
     visible:
       id: "sources-screen"
