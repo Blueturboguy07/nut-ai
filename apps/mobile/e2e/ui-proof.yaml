@@ -205,6 +205,8 @@ appId: com.nutai.app
     element:
       id: "sources-link-progress"
     direction: DOWN
+    # 60 s: on a busy CI simulator the default 20 s was too short (run 47433757265).
+    timeout: 60000
 - takeScreenshot: 06-progress-bmi-sources-link
 - waitForAnimationToEnd:
     timeout: 5000
@@ -282,6 +284,8 @@ appId: com.nutai.app
     element:
       text: "Sources.*Health info.*"
     direction: DOWN
+    # 60 s: on a busy CI simulator the default 20 s was too short (run 47433757265).
+    timeout: 60000
 - takeScreenshot: 08-profile-sources-row
 - waitForAnimationToEnd:
     timeout: 5000
@@ -342,4 +346,6 @@ appId: com.nutai.app
     element:
       text: "Cancel plan.*"
     direction: DOWN
+    # 60 s: on a busy CI simulator the default 20 s was too short (run 47433757265).
+    timeout: 60000
 - takeScreenshot: 10-profile-cancel-plan-row
