@@ -469,7 +469,7 @@ jobs:
           fail=0
           flow ui-proof.yaml maestro.log || fail=1
           # Did the first tap on the citation open the browser (ui-proof.yaml)?
-          grep -hoE '03-first-citation-tap-(opened|lost)\.\.\. COMPLETED' maestro.log | head -1 | sed 's/^/First citation tap: /' || true
+          grep -hoE '03-first-citation-tap-(opened|lost|sheet-blank)\.\.\. COMPLETED' maestro.log | head -1 | sed 's/^/First citation tap: /' || true
           # Cancel plan, tapped by its testID (Maestro taps do not reach the
           # app's window on the iPad, run 47336940384). Each tap reads GET
           # /wallet again (profile.tsx cancelPlan); the markers in

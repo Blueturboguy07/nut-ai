@@ -69,10 +69,14 @@ appId: com.nutai.app
 # One tap on a source opens it (in-app Safari sheet). MedlinePlus is on the
 # first screen of this page. (Run 47232027748: scrollUntilVisible inside this
 # modal page did not find a row that was on the screen, by id or by text.)
-# Run 47405813471: one tap here opened no browser. So: tap again (at most 3
-# more times) until the sheet's Close button shows, and the name of one
-# screenshot says whether the FIRST tap opened it (03-first-citation-tap-
-# opened or 03-first-citation-tap-lost; the job prints that line).
+# Run 47405813471: one tap here opened no browser. Run 47416190070: the
+# first tap opened the browser sheet, but on the cold CI simulator the sheet
+# stayed white (no Close button, no page) for over a minute; the page came
+# later. So: tap again only while the Sources row is still on screen (at most
+# 3 times), then wait up to 4 minutes for the sheet's Close button. The name
+# of one screenshot says what the FIRST tap did: 03-first-citation-tap-opened
+# (Close within 15 s), -sheet-blank (the sheet covers the page, no Close yet)
+# or -lost (the Sources page still shows); the job prints that line.
 - tapOn:
     id: "source-medlineplus-500-kcal"
 - extendedWaitUntil:
@@ -87,12 +91,26 @@ appId: com.nutai.app
 - runFlow:
     when:
       notVisible: "Close"
+      visible:
+        id: "source-medlineplus-500-kcal"
     commands:
       - takeScreenshot: 03-first-citation-tap-lost
+- runFlow:
+    when:
+      notVisible: "Close"
+    commands:
+      - runFlow:
+          when:
+            notVisible:
+              id: "source-medlineplus-500-kcal"
+          commands:
+            - takeScreenshot: 03-first-citation-tap-sheet-blank
 - repeat:
     times: 3
     while:
       notVisible: "Close"
+      visible:
+        id: "source-medlineplus-500-kcal"
     commands:
       - tapOn:
           id: "source-medlineplus-500-kcal"
@@ -103,7 +121,7 @@ appId: com.nutai.app
           optional: true
 - extendedWaitUntil:
     visible: "Close"
-    timeout: 5000
+    timeout: 240000
 - extendedWaitUntil:
     visible: ".*medlineplus\\.gov.*"
     timeout: 20000

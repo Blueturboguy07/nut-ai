@@ -10,7 +10,7 @@ appId: com.nutai.app
     id: "profile-cancel-plan"
 - extendedWaitUntil:
     visible: "(Close|Done)"
-    timeout: 30000
+    timeout: 120000
 - extendedWaitUntil:
     visible: ".*publikhq\\.com.*"
     timeout: 30000
