@@ -1,0 +1,682 @@
+# Release files for Nut AI: one iPhone .ipa and one Android .apk, built on GitHub runners
+# and published as a GitHub release (tag v<version>, title "Nut AI <version>").
+#
+# ONE COMMAND for a future release (signin-gate is the branch the App Store build comes from):
+#
+#   gh workflow run release-files.yml -R Blueturboguy07/nut-ai -f ref=signin-gate
+#
+# ref can be a branch, a tag or a commit. The release tag v<version> goes on that commit; the
+# version is the one in apps/mobile/app.config.ts. Other inputs: build_number (empty = from the
+# version: MAJOR*10000 + MINOR*100 + PATCH, so 0.1.10 = 110; Android updates need a number that
+# never goes down) and replace (true = replace the files of an existing release of the same tag
+# on the same commit). A push of a v* tag also runs it, but only when the tagged commit has
+# this file; the tag must equal the app.config.ts version.
+#
+# NutAI-<version>.ipa: Payload/NutAI.app, Release, -sdk iphoneos (arm64), built with the
+#   settings of appstore-upload.yml: the App Store bundle id com.publikhq.nutai (STORE_IDS),
+#   the food database (npm run data:build), EXPO_PUBLIC_APP_STORE_BUILD=1, the required gate,
+#   the test hooks OFF, the app token from the PUBLIK_APP_TOKEN secret. NO distribution
+#   certificate, NO provisioning profile, NOTHING goes to Apple. The build runs with
+#   CODE_SIGNING_ALLOWED=NO; then every part (frameworks, extensions, the app) gets an ad hoc
+#   signature (codesign --sign -), deepest first, and the app and each .appex carry their
+#   entitlements ($(AppIdentifierPrefix) and $(TeamIdentifierPrefix) = R5R3ZS54LV.). Publik's
+#   Iris app (Mac) signs it again with a real team and installs it on an iPhone.
+# NutAI-<version>.apk: the release build of the android-release-check job of mobile-build.yml
+#   (test hooks OFF, required gate, app token from the secret, arm64-v8a), signed again with
+#   apksigner and the Nut AI release key (secrets ANDROID_KEYSTORE_B64,
+#   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD). The certificate
+#   SHA-256 is pinned below: a different key fails the job, because installed apps only take
+#   updates signed with the same key.
+#
+# This workflow never runs or changes appstore-upload.yml and never talks to App Store
+# Connect. No step prints a secret.
+
+name: release files
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit to build; the release tag goes on this commit"
+        type: string
+        default: signin-gate
+      build_number:
+        description: "CFBundleVersion and Android versionCode (empty = MAJOR*10000 + MINOR*100 + PATCH)"
+        type: string
+        default: ""
+      replace:
+        description: "Replace the files of an existing release of the same tag (same commit only)"
+        type: boolean
+        default: false
+  # No other workflow in this repo reacts to tags (checked Dec 11 2026).
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-files-${{ inputs.ref || github.ref }}
+  cancel-in-progress: false
+
+env:
+  DO_NOT_TRACK: "1"
+  CI: "1"
+  EXPO_NO_TELEMETRY: "1"
+  # The Nut AI Android release certificate (public value, not a secret).
+  ANDROID_CERT_SHA256: 2776cc67977504d019d0b3e54a67d60c362e63afd1a8e171c1d12e4bf6b3a8e3
+
+jobs:
+  prepare:
+    name: Commit, version and tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.what.outputs.sha }}
+      version: ${{ steps.what.outputs.version }}
+      build: ${{ steps.what.outputs.build }}
+      tag: ${{ steps.what.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - name: Commit, version, build number and tag
+        id: what
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+          INPUT_REF: ${{ inputs.ref || github.ref }}
+          INPUT_BUILD: ${{ inputs.build_number }}
+          REPLACE: ${{ inputs.replace }}
+          EVENT: ${{ github.event_name }}
+          PUSHED_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          SHA=$(git rev-parse HEAD)
+          V=$(sed -nE "s/^  version: '([0-9]+\.[0-9]+\.[0-9]+)',.*/\1/p" apps/mobile/app.config.ts)
+          [ -n "$V" ] || { echo "::error::No version in apps/mobile/app.config.ts"; exit 1; }
+          TAG="v$V"
+          if [ "$EVENT" = push ] && [ "$PUSHED_REF" != "refs/tags/$TAG" ]; then
+            echo "::error::The pushed tag ${PUSHED_REF#refs/tags/} is not $TAG (the app.config.ts version)."; exit 1
+          fi
+          B="$INPUT_BUILD"
+          if [ -z "$B" ]; then
+            IFS=. read -r MA MI PA <<< "$V"
+            [ "$MI" -lt 100 ] && [ "$PA" -lt 100 ] || { echo "::error::Give build_number: $V does not fit MAJOR*10000 + MINOR*100 + PATCH."; exit 1; }
+            B=$((MA * 10000 + MI * 100 + PA))
+          fi
+          [[ "$B" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "::error::The build number '$B' is not a whole number from 1."; exit 1; }
+
+          # The tag: new, or already on this commit.
+          TAG_SHA=""
+          if gh api "repos/$R/git/ref/tags/$TAG" > ref.json 2>/dev/null; then
+            TYPE=$(jq -r .object.type ref.json); TAG_SHA=$(jq -r .object.sha ref.json)
+            [ "$TYPE" = tag ] && TAG_SHA=$(gh api "repos/$R/git/tags/$TAG_SHA" --jq .object.sha)
+            [ "$TAG_SHA" = "$SHA" ] || { echo "::error::Tag $TAG exists on $TAG_SHA, not on $SHA. Nothing is changed."; exit 1; }
+          fi
+          # The release: new, or replace=true.
+          if gh release view "$TAG" -R "$R" > /dev/null 2>&1 && [ "$REPLACE" != true ]; then
+            echo "::error::Release $TAG exists. Run with -f replace=true to replace its files."; exit 1
+          fi
+          # Never publish a version below the newest release (it would become "latest").
+          gh release list -R "$R" --limit 100 --json tagName --jq '.[].tagName' > tags.txt
+          python3 - "$V" "$TAG" tags.txt <<'PY'
+          import re, sys
+          v, tag, path = sys.argv[1:4]
+          key = lambda s: tuple(int(x) for x in s.split("."))
+          olds = [t[1:] for t in open(path).read().split() if re.fullmatch(r"v\d+\.\d+\.\d+", t) and t != tag]
+          top = max(olds, key=key) if olds else None
+          if top and key(v) < key(top):
+              sys.exit(f"::error::Version {v} is below the newest release v{top}.")
+          print(f"newest other release: {'v' + top if top else 'none'}")
+          PY
+          {
+            echo "sha=$SHA"; echo "version=$V"; echo "build=$B"; echo "tag=$TAG"
+          } >> "$GITHUB_OUTPUT"
+          echo "ref $INPUT_REF = commit $SHA; version $V; build number $B; tag $TAG (exists: ${TAG_SHA:+yes}${TAG_SHA:-no})"
+          echo "### Nut AI $V (build $B) from \`$INPUT_REF\` = $SHA, tag $TAG" >> "$GITHUB_STEP_SUMMARY"
+
+  ios:
+    name: iPhone .ipa (ad hoc signed, no profile)
+    needs: prepare
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      TEAM_ID: R5R3ZS54LV
+      # App Store bundle ids: {"id in the repo": "id in App Store Connect"} (as appstore-upload.yml).
+      STORE_IDS: '{"com.nutai.app": "com.publikhq.nutai"}'
+      MAIN_BUNDLE_ID: com.publikhq.nutai
+      # The App Store build settings (appstore-upload.yml): the required gate, no test hooks.
+      EXPO_PUBLIC_APP_STORE_BUILD: "1"
+      EXPO_PUBLIC_PUBLIK_GATE_MODE: required
+      PUBLIK_TEST_HOOKS: "0"
+      EXPO_PUBLIC_PUBLIK_TEST_HOOKS: "0"
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build }}
+      APP_BUILD_NUMBER: ${{ needs.prepare.outputs.build }}
+    steps:
+      - name: Check the app token secret (never printed)
+        env:
+          PUBLIK_APP_TOKEN: ${{ secrets.PUBLIK_APP_TOKEN }}
+        run: |
+          case "$PUBLIK_APP_TOKEN" in pat_*) echo "PUBLIK_APP_TOKEN is set." ;; *) echo "::error::PUBLIK_APP_TOKEN is empty or not a pat_ token."; exit 1 ;; esac
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - name: Select the newest Xcode 26
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -E '/Xcode_26(\.[0-9]+)*\.app$' | sort -V | tail -n 1 || true)
+          if [ -z "$X" ]; then ls -d /Applications/Xcode*.app; echo "::error::This runner has no Xcode 26 release."; exit 1; fi
+          sudo xcode-select -s "$X/Contents/Developer"
+          xcodebuild -version
+          echo "iOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Cache the food database (nutrition.db)
+        id: nutrition-cache
+        uses: actions/cache@v4
+        with:
+          path: apps/mobile/assets/nutrition.db
+          key: nutrition-db-v1-${{ hashFiles('tools/nutrition-data/src/**', 'packages/db-adapter/src/schema.ts') }}
+
+      - name: Build the food database (npm run data:build)
+        if: steps.nutrition-cache.outputs.cache-hit != 'true'
+        run: npm run data:build
+
+      - name: The food database is there and finds egg
+        run: |
+          node --disable-warning=ExperimentalWarning -e '
+            const { DatabaseSync } = require("node:sqlite")
+            const db = new DatabaseSync("apps/mobile/assets/nutrition.db", { readOnly: true })
+            const foods = db.prepare("SELECT COUNT(*) AS c FROM foods").get().c
+            const egg = db.prepare("SELECT COUNT(*) AS c FROM food_fts WHERE food_fts MATCH ?").get("egg").c
+            console.log("nutrition.db:", foods, "foods,", egg, "full-text matches for egg")
+            if (foods < 1000 || egg < 1) process.exit(1)'
+          ls -l apps/mobile/assets/nutrition.db
+          echo "NUTRITION_DB_SHA256=$(shasum -a 256 apps/mobile/assets/nutrition.db | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
+      - name: Prebuild ios/ (App Store build settings)
+        working-directory: apps/mobile
+        run: |
+          set -euo pipefail
+          npx expo prebuild --platform ios --clean --no-install
+          grep -q 'image="LaunchMark"' ios/NutAI/SplashScreen.storyboard
+          grep -q 'red="0.043" green="0.043" blue="0.059"' ios/NutAI/SplashScreen.storyboard
+          test -s ios/NutAI/Images.xcassets/LaunchMark.imageset/LaunchMark.png
+          grep -q 'Check publik build settings' ios/NutAI.xcodeproj/project.pbxproj
+          command -v pod >/dev/null || brew install cocoapods
+          cd ios && pod install
+
+      # The runner's copy of the project only (never committed): the App Store bundle id, as
+      # appstore-upload.yml sets it. No signing settings: this build is not signed by Xcode.
+      - name: App Store bundle id (runner copy of the project)
+        run: |
+          python3 - "apps/mobile/ios/NutAI.xcodeproj/project.pbxproj" <<'PY'
+          import json, os, re, sys
+          path = sys.argv[1]
+          ids = json.loads(os.environ["STORE_IDS"])
+          src = open(path, encoding="utf-8").read()
+          seen = {}
+          def fix(m):
+              head, body, tail = m.group(1), m.group(2), m.group(3)
+              b = re.search(r'^([ \t]*)PRODUCT_BUNDLE_IDENTIFIER = "?([^";]+)"?;[ \t]*$', body, re.M)
+              if not b or b.group(2) not in ids:
+                  return m.group(0)
+              new = ids[b.group(2)]
+              body = body[:b.start()] + f"{b.group(1)}PRODUCT_BUNDLE_IDENTIFIER = {new};" + body[b.end():]
+              seen[new] = seen.get(new, 0) + 1
+              return head + body + tail
+          out = re.sub(r'(buildSettings = \{\n)(.*?)(^[ \t]*\};)', fix, src, flags=re.S | re.M)
+          missing = [i for i in ids.values() if i not in seen]
+          if missing:
+              sys.exit(f"No build configuration with these ids: {missing}")
+          open(path, "w", encoding="utf-8").write(out)
+          for k, v in ids.items():
+              print(f"{k} -> {v} ({seen[v]} build configurations)")
+          PY
+
+      - name: Build (archive, Release, iphoneos, no code signing)
+        working-directory: apps/mobile/ios
+        env:
+          PUBLIK_APP_TOKEN: ${{ secrets.PUBLIK_APP_TOKEN }}
+        run: |
+          set -euo pipefail
+          xcodebuild archive -workspace NutAI.xcworkspace -scheme NutAI -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/out/App.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet
+          APP=$(ls -d "$RUNNER_TEMP/out/App.xcarchive/Products/Applications/"*.app | head -n 1)
+          test -d "$APP"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+          echo "built: $APP"
+          CONF=$(find "$APP" -name app.config -print -quit)
+          test -n "$CONF"
+          node -e '
+            const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
+            const t = c.extra && c.extra.publikAppToken
+            const ok = typeof t === "string" && /^pat_[A-Za-z0-9_-]{8,200}$/.test(t) && !t.includes("REPLACE_ME")
+            console.log("app config: name =", c.name, "| publikAppToken from the build input:", ok ? "yes" : "NO")
+            if (!ok) process.exit(1)' "$CONF"
+          HK=$(find "$APP" -type f -perm +111 -exec sh -c 'otool -L "$1" 2>/dev/null | grep -q HealthKit.framework && echo "$1"' _ {} \; || true)
+          [ -z "$HK" ] || { echo "::error::HealthKit is off, but these binaries link HealthKit.framework: $HK"; exit 1; }
+          echo "HealthKit: not linked."
+
+      - name: Build settings of the app and extension targets (for their entitlements)
+        working-directory: apps/mobile/ios
+        run: |
+          set -euo pipefail
+          xcodebuild -showBuildSettings -json -workspace NutAI.xcworkspace -scheme NutAI -configuration Release \
+            -sdk iphoneos DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/settings.json"
+          python3 - "$RUNNER_TEMP/settings.json" <<'PY'
+          import json, sys
+          for e in json.load(open(sys.argv[1])):
+              s = e["buildSettings"]
+              if s.get("WRAPPER_EXTENSION") in ("app", "appex"):
+                  print(f'{e["target"]}: {s.get("FULL_PRODUCT_NAME")} id {s.get("PRODUCT_BUNDLE_IDENTIFIER")} entitlements {s.get("CODE_SIGN_ENTITLEMENTS") or "(none)"}')
+          PY
+
+      # Deepest first: frameworks and dylibs, then each .appex with its entitlements, the app last.
+      - name: Ad hoc signature on every part, with the entitlements of the app and each extension
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/entitlements"
+          python3 - "$APP" "$RUNNER_TEMP/settings.json" "$RUNNER_TEMP/entitlements" <<'PY'
+          import json, os, plistlib, re, subprocess, sys
+          app, settings_path, ent_dir = sys.argv[1:4]
+          team = os.environ["TEAM_ID"]
+          targets = {}
+          for e in json.load(open(settings_path)):
+              s = e["buildSettings"]
+              if s.get("WRAPPER_EXTENSION") in ("app", "appex"):
+                  targets[s["FULL_PRODUCT_NAME"]] = s
+
+          def expand(text, s):
+              def rep(m):
+                  name = (m.group(1) or m.group(2)).split(":")[0]
+                  if name in ("AppIdentifierPrefix", "TeamIdentifierPrefix"):
+                      return team + "."
+                  if name in s:
+                      return str(s[name])
+                  sys.exit(f"unresolved build variable $({name}) in the entitlements")
+              return re.sub(r"\$\(([^)]+)\)|\$\{([^}]+)\}", rep, text)
+
+          def walk(o, s):
+              if isinstance(o, str):
+                  return expand(o, s)
+              if isinstance(o, list):
+                  return [walk(x, s) for x in o]
+              if isinstance(o, dict):
+                  return {k: walk(v, s) for k, v in o.items()}
+              return o
+
+          def entitlements_for(bundle):
+              name = os.path.basename(bundle)
+              s = targets.get(name)
+              if s is None:
+                  sys.exit(f"{name}: no build settings, so its entitlements are unknown")
+              rel = s.get("CODE_SIGN_ENTITLEMENTS") or ""
+              ents = {}
+              if rel:
+                  src = rel if os.path.isabs(rel) else os.path.join(s["SRCROOT"], rel)
+                  ents = walk(plistlib.load(open(src, "rb")), s)
+              out = os.path.join(ent_dir, name + ".entitlements")
+              plistlib.dump(ents, open(out, "wb"))
+              print(f"{name}: entitlements from {rel or '(none: empty set)'} -> {json.dumps(ents, sort_keys=True, default=str)}")
+              return out
+
+          def sign(path, ents=None):
+              cmd = ["codesign", "--force", "--sign", "-", "--timestamp=none", "--generate-entitlement-der"]
+              if ents:
+                  cmd += ["--entitlements", ents]
+              subprocess.run(cmd + [path], check=True)
+              print("signed:", os.path.relpath(path, os.path.dirname(app)))
+
+          BUNDLES = (".framework", ".appex", ".app", ".xpc")
+          parts = []
+          for root, dirs, files in os.walk(app):
+              for d in dirs:
+                  if d.endswith(BUNDLES):
+                      parts.append(os.path.join(root, d))
+              for f in files:
+                  if f.endswith(".dylib"):
+                      parts.append(os.path.join(root, f))
+          parts.sort(key=lambda p: p.count(os.sep), reverse=True)
+          for p in parts:
+              sign(p, entitlements_for(p) if p.endswith((".appex", ".app")) else None)
+          sign(app, entitlements_for(app))
+          PY
+
+      - name: Check every part (signature, entitlements, bundle id, version)
+        run: |
+          set -euo pipefail
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          pl() { /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null || echo "-"; }
+          for X in "$APP" $(find "$APP" -mindepth 1 -type d \( -name '*.appex' -o -name '*.framework' -o -name '*.xpc' \) | sort); do
+            n=${X#$(dirname "$APP")/}
+            echo "== $n"
+            echo "   id $(pl "$X/Info.plist" CFBundleIdentifier) | version $(pl "$X/Info.plist" CFBundleShortVersionString) | build $(pl "$X/Info.plist" CFBundleVersion)"
+            codesign -dv "$X" 2>&1 | grep -E '^(Identifier|Signature|TeamIdentifier|Format)=' | sed 's/^/   /'
+            case "$X" in
+              *.app|*.appex)
+                echo "   entitlements:"
+                codesign -d --entitlements - --xml "$X" 2>/dev/null | plutil -convert xml1 -o - - | sed 's/^/     /' ;;
+            esac
+          done
+
+      - name: Make the ipa (Payload/NutAI.app)
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/ipa-root"
+          rm -rf "$W"; mkdir -p "$W/Payload" "$RUNNER_TEMP/release"
+          ditto "$APP" "$W/Payload/$(basename "$APP")"
+          IPA="$RUNNER_TEMP/release/NutAI-$VERSION.ipa"
+          (cd "$W" && zip -qry -X "$IPA" Payload)
+          echo "IPA=$IPA" >> "$GITHUB_ENV"
+          ls -l "$IPA"
+
+      # The same checks as the ipa check of appstore-upload.yml, on the zipped file, except the
+      # App Store profile (this ipa has none by design).
+      - name: Check the ipa
+        run: |
+          set +e -u
+          W="$RUNNER_TEMP/ipa-check"
+          rm -rf "$W"; mkdir -p "$W"
+          ditto -x -k "$IPA" "$W"
+          APPX=$(ls -d "$W"/Payload/*.app | head -n 1)
+          INFO="$APPX/Info.plist"
+          fail=0
+          bad() { echo "::error::ipa check: $*"; fail=1; }
+          ok() { echo "ok:   $*"; }
+          pl() { /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null; }
+          ID=$(pl "$INFO" CFBundleIdentifier); V=$(pl "$INFO" CFBundleShortVersionString); B=$(pl "$INFO" CFBundleVersion)
+          [ "$ID" = "$MAIN_BUNDLE_ID" ] && ok "bundle id $ID" || bad "CFBundleIdentifier is '$ID', not '$MAIN_BUNDLE_ID'"
+          [ "$V" = "$VERSION" ] && ok "version $V" || bad "CFBundleShortVersionString is '$V', not '$VERSION'"
+          [ "$B" = "$BUILD_NUMBER" ] && ok "build $B" || bad "CFBundleVersion is '$B', not '$BUILD_NUMBER'"
+          DN=$(pl "$INFO" CFBundleDisplayName); [ "$DN" = "Nut AI" ] && ok "CFBundleDisplayName '$DN'" || bad "CFBundleDisplayName is '$DN'"
+          [ "$(pl "$INFO" DTPlatformName)" = iphoneos ] && ok "DTPlatformName iphoneos, SDK $(pl "$INFO" DTSDKName)" || bad "DTPlatformName is not iphoneos"
+          ok "MinimumOSVersion $(pl "$INFO" MinimumOSVersion), UIDeviceFamily $(plutil -extract UIDeviceFamily json -o - "$INFO" 2>/dev/null)"
+          for k in NSFaceIDUsageDescription NSMicrophoneUsageDescription; do
+            pl "$INFO" "$k" >/dev/null && bad "$k is in Info.plist" || ok "$k absent"
+          done
+          [ -f "$APPX/PrivacyInfo.xcprivacy" ] && ok "PrivacyInfo.xcprivacy" || bad "no PrivacyInfo.xcprivacy"
+          [ -f "$APPX/embedded.mobileprovision" ] && bad "a provisioning profile is inside (not wanted)" || ok "no provisioning profile (Iris adds one)"
+          DB=$(find "$APPX" -name 'nutrition.db' -type f -print -quit)
+          if [ -n "$DB" ] && [ "$(shasum -a 256 "$DB" | cut -d' ' -f1)" = "$NUTRITION_DB_SHA256" ]; then
+            ok "food database inside, $(stat -f %z "$DB") bytes, same bytes as the built file"
+          else
+            bad "the food database is missing or not the built file"
+          fi
+          n=0
+          while IFS= read -r f; do
+            n=$((n + 1))
+            a=$(lipo -archs "$f" 2>/dev/null)
+            [ "$a" = arm64 ] || bad "${f#$APPX/}: architectures '$a' (want arm64)"
+          done < <(find "$APPX" -type f -exec sh -c 'case "$(head -c 4 "$1" | xxd -p)" in cffaedfe|cefaedfe|cafebabe|feedfacf) echo "$1";; esac' _ {} \;)
+          ok "$n Mach-O files, all arm64; main binary: $(lipo -archs "$APPX/$(pl "$INFO" CFBundleExecutable)")"
+          codesign --verify --deep --strict "$APPX" && ok "codesign --verify --deep --strict (from the zipped ipa)" || bad "codesign verify failed"
+          for X in "$APPX" $(find "$APPX" -mindepth 1 -type d -name '*.appex'); do
+            nm=$(basename "$X")
+            codesign -dv "$X" 2>&1 | grep -q '^Signature=adhoc' && ok "$nm: ad hoc signature" || bad "$nm: not ad hoc signed"
+            codesign -d --entitlements - --xml "$X" > "$W/ent.plist" 2>/dev/null
+            [ -s "$W/ent.plist" ] && ok "$nm: entitlements in the signature: $(plutil -convert json -o - "$W/ent.plist" 2>/dev/null)" || bad "$nm: no entitlements blob in the signature"
+            if [ "$X" != "$APPX" ]; then
+              xi=$(pl "$X/Info.plist" CFBundleIdentifier)
+              case "$xi" in "$ID".*) ok "$nm: id $xi" ;; *) bad "$nm: id '$xi' does not start with '$ID.'" ;; esac
+              [ "$(pl "$X/Info.plist" CFBundleShortVersionString)" = "$V" ] && [ "$(pl "$X/Info.plist" CFBundleVersion)" = "$B" ] && ok "$nm: version $V ($B)" || bad "$nm: version differs from the app"
+            fi
+          done
+          rm -rf "$W"
+          {
+            echo "- ipa: $(basename "$IPA"), $(stat -f %z "$IPA") bytes, sha256 $(shasum -a 256 "$IPA" | cut -d' ' -f1)"
+            echo "- ipa: $ID $V ($B), ad hoc signed, checks $([ $fail = 0 ] && echo passed || echo FAILED)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $fail
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipa
+          path: ${{ runner.temp }}/release/*.ipa
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Delete the build output
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/out" "$RUNNER_TEMP/ipa-root" "$RUNNER_TEMP/ipa-check"
+
+  android:
+    name: Android .apk (release key)
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # The settings of the android-release-check job of mobile-build.yml: no test hooks,
+    # the required gate (the default), the app token from the secret.
+    env:
+      PUBLIK_TEST_HOOKS: "0"
+      EXPO_PUBLIC_PUBLIK_TEST_HOOKS: "0"
+      EXPO_PUBLIC_PUBLIK_GATE_MODE: required
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build }}
+      APP_BUILD_NUMBER: ${{ needs.prepare.outputs.build }}
+    steps:
+      - name: Check the secrets (names only, never a value)
+        env:
+          PUBLIK_APP_TOKEN: ${{ secrets.PUBLIK_APP_TOKEN }}
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=""
+          for n in PUBLIK_APP_TOKEN ANDROID_KEYSTORE_B64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do [ -n "${!n}" ] || missing="$missing $n"; done
+          [ -z "$missing" ] || { echo "::error::These repo secrets are empty:$missing"; exit 1; }
+          case "$PUBLIK_APP_TOKEN" in pat_*) ;; *) echo "::error::PUBLIK_APP_TOKEN is not a pat_ token."; exit 1 ;; esac
+          echo "The secrets are set."
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/.ghcup && df -h /
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Cache the food database (nutrition.db)
+        id: nutrition-cache
+        uses: actions/cache@v4
+        with:
+          path: apps/mobile/assets/nutrition.db
+          key: nutrition-db-v1-${{ hashFiles('tools/nutrition-data/src/**', 'packages/db-adapter/src/schema.ts') }}
+
+      - name: Build the food database (npm run data:build)
+        if: steps.nutrition-cache.outputs.cache-hit != 'true'
+        run: npm run data:build
+
+      - name: The food database is there and finds egg
+        run: |
+          node --disable-warning=ExperimentalWarning -e '
+            const { DatabaseSync } = require("node:sqlite")
+            const db = new DatabaseSync("apps/mobile/assets/nutrition.db", { readOnly: true })
+            const foods = db.prepare("SELECT COUNT(*) AS c FROM foods").get().c
+            const egg = db.prepare("SELECT COUNT(*) AS c FROM food_fts WHERE food_fts MATCH ?").get("egg").c
+            console.log("nutrition.db:", foods, "foods,", egg, "full-text matches for egg")
+            if (foods < 1000 || egg < 1) process.exit(1)'
+
+      - name: Prebuild android/ (no test settings)
+        working-directory: apps/mobile
+        run: |
+          npx expo prebuild --platform android --clean --no-install
+          printf '\norg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g\n' >> android/gradle.properties
+
+      - name: Release build, test hooks off
+        working-directory: apps/mobile/android
+        env:
+          PUBLIK_APP_TOKEN: ${{ secrets.PUBLIK_APP_TOKEN }}
+        run: |
+          set -euo pipefail
+          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --stacktrace
+          A=app/build/outputs/apk/release/app-release.apk
+          test -f "$A"
+          ls -l "$A"
+          unzip -l "$A" | awk '$4 ~ /nutrition|\.db$/ && $1 > 1000000 { print; ok = 1 } END { exit !ok }'
+          B=$(find ../modules/publik-launch -name BuildConfig.java -path '*elease*' -print -quit 2>/dev/null || true)
+          if [ -n "$B" ]; then grep 'PUBLIK_TEST_HOOKS' "$B"; grep -q 'PUBLIK_TEST_HOOKS = false' "$B"; fi
+          unzip -p "$A" assets/app.config > "$RUNNER_TEMP/app.config.json"
+          node -e '
+            const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
+            const t = c.extra && c.extra.publikAppToken
+            const ok = typeof t === "string" && /^pat_[A-Za-z0-9_-]{8,200}$/.test(t) && !t.includes("REPLACE_ME")
+            console.log("app config: name =", c.name, "| publikAppToken from the build input:", ok ? "yes" : "NO")
+            if (!ok) process.exit(1)' "$RUNNER_TEMP/app.config.json"
+          rm -f "$RUNNER_TEMP/app.config.json"
+
+      # Gradle signs the release variant with the template's debug key; apksigner replaces that
+      # signature with the release key. Passwords go to apksigner and keytool by name (env:).
+      - name: Sign with the release key (apksigner)
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          K="$RUNNER_TEMP/keys"; mkdir -p "$K"
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "$K/release.keystore"
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          echo "BT=$BT" >> "$GITHUB_ENV"
+          echo "build-tools: $(basename "$BT")"
+          GOT=$(keytool -exportcert -keystore "$K/release.keystore" -storepass:env KS_PASS -alias "$KEY_ALIAS" 2>/dev/null \
+            | openssl x509 -inform DER -noout -fingerprint -sha256 | sed 's/.*=//; s/://g' | tr 'A-F' 'a-f')
+          [ "$GOT" = "$ANDROID_CERT_SHA256" ] || { echo "::error::The keystore in ANDROID_KEYSTORE_B64 is not the Nut AI release key (certificate SHA-256 $GOT)."; exit 1; }
+          echo "release certificate SHA-256: $GOT (the pinned Nut AI key)"
+          mkdir -p "$RUNNER_TEMP/release"
+          APK="$RUNNER_TEMP/release/NutAI-$VERSION.apk"
+          "$BT/apksigner" sign --ks "$K/release.keystore" --ks-type PKCS12 --ks-pass env:KS_PASS \
+            --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASS --out "$APK" \
+            apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          rm -f "$APK.idsig"
+          echo "APK=$APK" >> "$GITHUB_ENV"
+          ls -l "$APK"
+
+      - name: Check the apk (apksigner verify, manifest, dex, version)
+        run: |
+          set -euo pipefail
+          "$BT/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/verify.txt"
+          grep -q '^Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/verify.txt"
+          [ "$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' "$RUNNER_TEMP/verify.txt")" = 1 ] || { echo "::error::Not exactly one signer."; exit 1; }
+          grep -q "^Signer #1 certificate SHA-256 digest: $ANDROID_CERT_SHA256$" "$RUNNER_TEMP/verify.txt" || { echo "::error::The apk is not signed with the Nut AI release key."; exit 1; }
+          if "$BT/zipalign" -c -P 16 4 "$APK" > /dev/null 2>&1; then echo "zipalign: aligned (16 KB pages for native libraries)"
+          elif "$BT/zipalign" -c -p 4 "$APK" > /dev/null 2>&1; then echo "zipalign: aligned (4 KB pages for native libraries)"
+          else echo "::error::The apk is not zip-aligned."; exit 1; fi
+          unzip -l "$APK" | awk '$4 == "AndroidManifest.xml" || $4 == "classes.dex" { print; n++ } END { exit n != 2 }'
+          "$BT/aapt2" dump badging "$APK" > "$RUNNER_TEMP/badging.txt"
+          grep -E '^(package|sdkVersion|targetSdkVersion|native-code|application-label):' "$RUNNER_TEMP/badging.txt"
+          grep -q "versionCode='$BUILD_NUMBER'" "$RUNNER_TEMP/badging.txt"
+          grep -q "versionName='$VERSION'" "$RUNNER_TEMP/badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/badging.txt"; then echo "::error::The apk is debuggable."; exit 1; fi
+          {
+            echo "- apk: $(basename "$APK"), $(stat -c %s "$APK") bytes, sha256 $(sha256sum "$APK" | cut -d' ' -f1)"
+            echo "- apk: $(grep '^package:' "$RUNNER_TEMP/badging.txt" | cut -d' ' -f2-4), signer SHA-256 $ANDROID_CERT_SHA256"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: ${{ runner.temp }}/release/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Delete the keystore
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
+
+  release:
+    name: Publish the GitHub release
+    needs: [prepare, ios, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+      SHA: ${{ needs.prepare.outputs.sha }}
+      V: ${{ needs.prepare.outputs.version }}
+      B: ${{ needs.prepare.outputs.build }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      REPLACE: ${{ inputs.replace }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+
+      - name: Release notes
+        run: |
+          set -euo pipefail
+          IPA="files/NutAI-$V.ipa"; APK="files/NutAI-$V.apk"
+          test -s "$IPA"; test -s "$APK"
+          cat > notes.md <<EOF
+          Nut AI $V (build $B), built from commit $SHA.
+
+          - **NutAI-$V.apk**: the Android app. Open it on an Android phone to install it. Release build for 64-bit phones (arm64-v8a), signed with the Nut AI release key.
+          - **NutAI-$V.ipa**: the iPhone app file. It does not install by itself: it has no Apple distribution signature. Publik's Iris app installs it on an iPhone from a Mac ("Install to mobile").
+
+          The app asks you to sign in with publik.
+
+          SHA-256:
+          - NutAI-$V.apk: $(sha256sum "$APK" | cut -d' ' -f1)
+          - NutAI-$V.ipa: $(sha256sum "$IPA" | cut -d' ' -f1)
+          EOF
+          cat notes.md
+
+      - name: Create or replace the release
+        run: |
+          set -euo pipefail
+          FILES=("files/NutAI-$V.ipa" "files/NutAI-$V.apk")
+          if gh release view "$TAG" -R "$R" > /dev/null 2>&1; then
+            [ "$REPLACE" = true ] || { echo "::error::Release $TAG exists and replace is off."; exit 1; }
+            gh release upload "$TAG" -R "$R" --clobber "${FILES[@]}"
+            gh release edit "$TAG" -R "$R" --title "Nut AI $V" --notes-file notes.md --latest
+          elif gh api "repos/$R/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" -R "$R" --verify-tag --title "Nut AI $V" --notes-file notes.md --latest "${FILES[@]}"
+          else
+            gh release create "$TAG" -R "$R" --target "$SHA" --title "Nut AI $V" --notes-file notes.md --latest "${FILES[@]}"
+          fi
+
+      - name: Check the published release (public download, size and bytes)
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" -R "$R"
+          LATEST=$(gh api "repos/$R/releases/latest" --jq .tag_name)
+          [ "$LATEST" = "$TAG" ] || { echo "::error::The latest release is $LATEST, not $TAG."; exit 1; }
+          TAG_SHA=$(gh api "repos/$R/commits/$TAG" --jq .sha)
+          [ "$TAG_SHA" = "$SHA" ] || { echo "::error::Tag $TAG is on $TAG_SHA, not $SHA."; exit 1; }
+          mkdir -p dl
+          for F in "NutAI-$V.ipa" "NutAI-$V.apk"; do
+            URL="https://github.com/$R/releases/download/$TAG/$F"
+            CODE=$(curl -sS -L -o "dl/$F" -w '%{http_code}' "$URL")
+            [ "$CODE" = 200 ] || { echo "::error::$F: http $CODE"; exit 1; }
+            cmp "dl/$F" "files/$F"
+            echo "$F: http 200, $(stat -c %s "dl/$F") bytes, same bytes as the built file"
+          done
+          echo "- release: https://github.com/$R/releases/tag/$TAG (latest), tag on $SHA" >> "$GITHUB_STEP_SUMMARY"
