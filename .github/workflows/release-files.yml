@@ -582,8 +582,11 @@ jobs:
           set -euo pipefail
           "$BT/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/verify.txt"
           grep -q '^Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/verify.txt"
-          [ "$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' "$RUNNER_TEMP/verify.txt")" = 1 ] || { echo "::error::Not exactly one signer."; exit 1; }
-          grep -q "^Signer #1 certificate SHA-256 digest: $ANDROID_CERT_SHA256$" "$RUNNER_TEMP/verify.txt" || { echo "::error::The apk is not signed with the Nut AI release key."; exit 1; }
+          grep -q '^Number of signers: 1$' "$RUNNER_TEMP/verify.txt" || { echo "::error::Not exactly one signer."; exit 1; }
+          # "Signer #1 certificate SHA-256 digest: ..." (older build-tools) or "V3.0 Signer: certificate SHA-256 digest: ..." (37).
+          DIGESTS=$(grep -E 'certificate SHA-256 digest: ' "$RUNNER_TEMP/verify.txt" | sed 's/.*digest: //' | sort -u)
+          [ "$DIGESTS" = "$ANDROID_CERT_SHA256" ] || { echo "::error::The apk is not signed with the Nut AI release key (digests: $DIGESTS)."; exit 1; }
+          echo "signer certificate SHA-256: $DIGESTS (the pinned Nut AI key)"
           if "$BT/zipalign" -c -P 16 4 "$APK" > /dev/null 2>&1; then echo "zipalign: aligned (16 KB pages for native libraries)"
           elif "$BT/zipalign" -c -p 4 "$APK" > /dev/null 2>&1; then echo "zipalign: aligned (4 KB pages for native libraries)"
           else echo "::error::The apk is not zip-aligned."; exit 1; fi
