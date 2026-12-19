@@ -208,7 +208,33 @@ function classify(status: number, body: string): ScanFailure {
   if (/refus|safety|policy/i.test(body)) {
     return { kind: 'content-refusal', message: 'The provider declined to analyze this image.', retryable: false, httpStatus: status }
   }
+  const google = googleErrorOf(body)
+  if (google) {
+    if (/API_KEY_INVALID|API key not valid|API key expired/i.test(google.reason + ' ' + google.message)) {
+      return { kind: 'key-invalid', message: 'Google rejected this API key. Check it was copied whole and has the Gemini API enabled.', retryable: false, httpStatus: status }
+    }
+    const where = /location|region|countr/i.test(google.message)
+      ? 'Google says the Gemini API is not available in your region for this key. '
+      : /free.?tier|quota|billing/i.test(google.message)
+        ? 'Google says this key\'s plan cannot make this request (free tier or billing). '
+        : 'Google said: '
+    return { kind: 'error-retryable', message: `${where}${google.message} (${status})`.slice(0, 300), retryable: true, httpStatus: status }
+  }
   return { kind: 'error-retryable', message: `Unexpected response (${status}).`, retryable: true, httpStatus: status }
+}
+
+/** Google's error envelope: { error: { status, message, details: [{ reason }] } }. */
+function googleErrorOf(body: string): { message: string; reason: string } | null {
+  try {
+    const e = (JSON.parse(body) as any)?.error
+    if (!e || typeof e.message !== 'string' || !e.message.trim()) return null
+    const reason = Array.isArray(e.details)
+      ? e.details.map((d: any) => (typeof d?.reason === 'string' ? d.reason : '')).join(' ')
+      : ''
+    return { message: e.message.trim(), reason: `${e.status ?? ''} ${reason}` }
+  } catch {
+    return null
+  }
 }
 
 /** Pull the JSON payload out of each provider's differently-shaped envelope. */
@@ -350,7 +376,10 @@ export async function runScanWithFallback(
   if (!structural) return first
 
   const second = await runScan({ ...req, jsonSchema: null }, fetchImpl)
-  return second.ok ? { ...second, usedSchemaFallback: true } : first
+  if (second.ok) return { ...second, usedSchemaFallback: true }
+  // Keep the retry's error when the first one is only the bare status line.
+  const bare = (m: string) => /^Unexpected response \(\d+\)\.?$/.test(m)
+  return bare(first.error.message) && !bare(second.error.message) ? second : first
 }
 
 /**
