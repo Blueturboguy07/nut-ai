@@ -125,8 +125,10 @@ cd apps/mobile && npm run prebuild      # generates the native project
 open ios/NutAI.xcworkspace              # then: pick your phone, press Run (⌘R)
 ```
 
-Xcode will ask you to pick a signing team the first time — your free Apple ID works (apps signed
-this way re-install every 7 days; a $99/yr developer account removes that limit).
+Xcode will ask you to pick a signing team the first time: your free Apple ID works (apps signed
+this way re-install every 7 days; a $99/yr developer account removes that limit). Because
+`com.nutai.app` is registered to another Apple team, set a unique bundle identifier for your own
+team when prebuilding (for example `IOS_BUNDLE_ID=com.yourname.nutai npm run prebuild`).
 
 Apple does not grant a free Apple ID the HealthKit capability, so the build above has no HealthKit:
 no Health entitlement, the HealthKit library is not linked, and the app shows no Apple Health

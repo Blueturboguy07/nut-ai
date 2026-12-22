@@ -39,7 +39,7 @@ const SCRIPT = [
   'if [ "$STORE" = "1" ] && [ "$EXPO_PUBLIC_PUBLIK_GATE_MODE" = "optional" ]; then',
   'echo "error: publik: an App Store build (EXPO_PUBLIC_APP_STORE_BUILD) always has the required gate; EXPO_PUBLIC_PUBLIK_GATE_MODE=optional is for a test build."; exit 1;',
   'fi;',
-  'if [ "$CONFIGURATION" = "Release" ]; then',
+  'if [ "$CONFIGURATION" = "Release" ] && [ "$PUBLIK_SELF_BUILD" != "1" ]; then',
   'T="$PUBLIK_APP_TOKEN"; OK=1;',
   'case "$T" in pat_????????*) ;; *) OK=0;; esac;',
   'case "$T" in *[!A-Za-z0-9_-]*|*REPLACE_ME*) OK=0;; esac;',
@@ -84,6 +84,7 @@ tasks.matching { it.name == 'preBuild' }.configureEach {
 }
 tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
     doFirst {
+        if (System.getenv('PUBLIK_SELF_BUILD') == '1') return
         def publikToken = System.getenv('PUBLIK_APP_TOKEN') ?: ''
         if (!(publikToken ==~ /pat_[A-Za-z0-9_-]{8,200}/) || publikToken.contains('REPLACE_ME')) {
             throw new GradleException('publik: this release build has no publik app token. Set PUBLIK_APP_TOKEN (pat_) in the build environment.')
@@ -108,6 +109,7 @@ tasks.matching { it.name == "preBuild" }.configureEach {
 }
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     doFirst {
+        if (System.getenv("PUBLIK_SELF_BUILD") == "1") return@doFirst
         val token = System.getenv("PUBLIK_APP_TOKEN") ?: ""
         if (!Regex("pat_[A-Za-z0-9_-]{8,200}").matches(token) || token.contains("REPLACE_ME")) {
             throw GradleException("publik: this release build has no publik app token. Set PUBLIK_APP_TOKEN (pat_) in the build environment.")

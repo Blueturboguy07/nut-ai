@@ -2,7 +2,7 @@ import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { PROVIDER_MODELS, providersByPrice, type ProviderId } from '@nutai/prompt'
+import { normalizeModelId, PROVIDER_MODELS, providersByPrice, type ProviderId } from '@nutai/prompt'
 import { PUBLIK_GATE_MODE } from '../src/build-flags'
 import { CredentialForm, PROVIDER_NAME } from '../src/components/CredentialForm'
 import { Icon } from '../src/components/Icon'
@@ -117,7 +117,7 @@ export default function ProviderSettings() {
       setProvider(active)
       // On publik the shown tier is the one a scan uses, not the raw
       // provider_model slot (older builds wrote the old default there).
-      setModelId(active === 'publik' ? await publikScanModelSetting() : await setting('provider_model'))
+      setModelId(active === 'publik' ? await publikScanModelSetting() : normalizeModelId(active, await setting('provider_model')))
       if (active === 'publik') {
         setMasked(null)
         setShowForm(false)
