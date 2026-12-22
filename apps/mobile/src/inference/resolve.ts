@@ -1,4 +1,4 @@
-import { cheapestModel, type ProviderId } from '@nutai/prompt'
+import { normalizeModelId, type ProviderId } from '@nutai/prompt'
 import { CLAUDE_SUBSCRIPTION_TOKENS } from '../build-flags'
 import { setting } from '../data/repo'
 import { ensureAiConsent } from './ai-consent'
@@ -79,7 +79,7 @@ export async function resolveInference(): Promise<ResolveOutcome> {
   // A saved Claude subscription token works in a dev build only (build-flags.ts).
   if (!CLAUDE_SUBSCRIPTION_TOKENS && credential.kind === 'oauth') return { ok: false, error: { kind: 'key-missing' } }
   if (!(await ensureAiConsent(provider))) return { ok: false, error: { kind: 'consent-declined' } }
-  const model = (await setting('provider_model')) || cheapestModel(provider).id
+  const model = normalizeModelId(provider, await setting('provider_model'))
   return { ok: true, value: { dialect: provider, selected: provider, model, textModel: model, credential, metered: false, webSearch: true } }
 }
 

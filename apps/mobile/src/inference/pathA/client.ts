@@ -208,6 +208,28 @@ function classify(status: number, body: string): ScanFailure {
   if (/refus|safety|policy/i.test(body)) {
     return { kind: 'content-refusal', message: 'The provider declined to analyze this image.', retryable: false, httpStatus: status }
   }
+  if (status === 400) {
+    if (/API_KEY_INVALID|API key not valid/i.test(body)) {
+      return { kind: 'key-invalid', message: 'That key was rejected by the provider.', retryable: false, httpStatus: status }
+    }
+    if (/User location is not supported/i.test(body)) {
+      return {
+        kind: 'error-retryable',
+        message: "Google's free tier is not available in your region. Turn on billing for your Google AI Studio project, or switch provider.",
+        retryable: false,
+        httpStatus: status,
+      }
+    }
+    // Any provider: Anthropic answers 400 when the account has no credit left.
+    if (/billing|free tier|quota|credit balance/i.test(body)) {
+      return {
+        kind: 'quota-exhausted',
+        message: 'Your provider account has no credit or billing for this model. Check billing with your provider, or pick a different model.',
+        retryable: false,
+        httpStatus: status,
+      }
+    }
+  }
   return { kind: 'error-retryable', message: `Unexpected response (${status}).`, retryable: true, httpStatus: status }
 }
 
@@ -346,11 +368,13 @@ export async function runScanWithFallback(
 ): Promise<ScanOutcome & { usedSchemaFallback?: boolean }> {
   const first = await runScan(req, fetchImpl)
   const structural =
-    !first.ok && first.error.httpStatus === 400 && req.jsonSchema != null
+    !first.ok && first.error.httpStatus === 400 && first.error.retryable && req.jsonSchema != null
   if (!structural) return first
 
   const second = await runScan({ ...req, jsonSchema: null }, fetchImpl)
-  return second.ok ? { ...second, usedSchemaFallback: true } : first
+  // Report the schema-free attempt's failure so a real 429/404/400 is not
+  // masked by the first attempt's structural schema 400.
+  return second.ok ? { ...second, usedSchemaFallback: true } : second
 }
 
 /**

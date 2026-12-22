@@ -70,6 +70,10 @@ function classify(status: number, body: string): ScanFailure {
   if (status >= 500) {
     return { kind: 'error-retryable', message: 'The provider had a server error.', retryable: true, httpStatus: status }
   }
+  // Google answers 400, not 401, for a key that does not exist.
+  if (status === 400 && /API_KEY_INVALID|API key not valid/i.test(body)) {
+    return { kind: 'key-invalid', message: 'The provider rejected this credential.', retryable: false, httpStatus: status }
+  }
   return {
     kind: 'error-retryable',
     message: `Unexpected ${status} from the provider.`,
@@ -84,6 +88,7 @@ async function attempt(
   fetchImpl: typeof fetch,
   timeoutMs: number,
   postBody?: unknown,
+  maxBody: number | null = 400,
 ): Promise<{ status: number; body: string } | { aborted: true } | { offline: true }> {
   const deadline = startDeadline(timeoutMs)
   try {
@@ -96,7 +101,7 @@ async function attempt(
       }),
     )
     const body = await deadline.within(res.text())
-    return { status: res.status, body: body.slice(0, 400) }
+    return { status: res.status, body: maxBody == null ? body : body.slice(0, maxBody) }
   } catch {
     // The deadline's own state, not the error's name: on a phone an aborted
     // fetch rejects with expo's FetchError (see ../deadline).
@@ -206,12 +211,44 @@ export async function validateCredential(
   }
 
   // ---- Google --------------------------------------------------------------
-  const r = await attempt(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}`,
-    { 'x-goog-api-key': credential.value },
-    fetchImpl,
-    timeoutMs,
-  )
+  const probeGoogle = (candidate: string) =>
+    attempt(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidate)}`,
+      { 'x-goog-api-key': credential.value },
+      fetchImpl,
+      timeoutMs,
+    )
+
+  let selected = model
+  let r = await probeGoogle(selected)
+  // If the requested model was retired (404), discover an active generateContent
+  // Gemini model from the user's own account instead of bricking setup.
+  if (!('offline' in r) && !('aborted' in r) && r.status === 404) {
+    const list = await attempt(
+      'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100',
+      { 'x-goog-api-key': credential.value },
+      fetchImpl,
+      timeoutMs,
+      undefined,
+      null,
+    )
+    if (!('offline' in list) && !('aborted' in list) && list.status >= 200 && list.status < 300) {
+      try {
+        const parsed = JSON.parse(list.body) as { models?: Array<{ name?: string; supportedGenerationMethods?: string[] }> }
+        const active = (parsed.models ?? [])
+          .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+          .map((m) => String(m.name ?? '').replace(/^models\//, ''))
+          .filter((id) => /^gemini-/.test(id) && !/(embedding|tts|live|audio|imagen|veo|aqa)/i.test(id))
+        const fallback = active.find((id) => /flash-lite/i.test(id)) ?? active.find((id) => /flash/i.test(id)) ?? active[0]
+        if (fallback) {
+          selected = fallback
+          r = await probeGoogle(selected)
+        }
+      } catch {
+        /* fall through to original 404 */
+      }
+    }
+  }
   if ('offline' in r) {
     return {
       ok: false,
@@ -226,6 +263,6 @@ export async function validateCredential(
       detail: `No response within ${timeoutMs / 1000}s.`,
     }
   }
-  if (r.status >= 200 && r.status < 300) return { ok: true, usedShape: 'query-param', modelId: model }
-  return { ok: false, error: classify(r.status, r.body), detail: `HTTP ${r.status} — ${r.body}` }
+  if (r.status >= 200 && r.status < 300) return { ok: true, usedShape: 'query-param', modelId: selected }
+  return { ok: false, error: classify(r.status, r.body), detail: `HTTP ${r.status} - ${r.body}` }
 }

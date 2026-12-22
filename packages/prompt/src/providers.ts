@@ -67,13 +67,33 @@ export const PROVIDER_MODELS: Record<ProviderId, ProviderModel[]> = {
     { id: 'gpt-4o', label: 'GPT-4o', inputPerMTok: 2.5, outputPerMTok: 10, approxScanCostUsd: 0.012 },
   ],
   google: [
-    { id: 'gemini-2.0-flash-lite', label: 'Gemini Flash-Lite', inputPerMTok: 0.075, outputPerMTok: 0.3, approxScanCostUsd: 0.0024 },
-    { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', inputPerMTok: 1.25, outputPerMTok: 10, approxScanCostUsd: 0.02 },
+    { id: 'gemini-flash-lite-latest', label: 'Gemini Flash-Lite (latest)', inputPerMTok: 0.3, outputPerMTok: 2.5, approxScanCostUsd: 0.0025 },
+    { id: 'gemini-flash-latest', label: 'Gemini Flash (latest)', inputPerMTok: 1.5, outputPerMTok: 7.5, approxScanCostUsd: 0.012 },
+    { id: 'gemini-pro-latest', label: 'Gemini Pro (latest)', inputPerMTok: 2, outputPerMTok: 12, approxScanCostUsd: 0.025 },
   ],
   anthropic: [
     { id: 'claude-haiku-4-5-20251001', label: 'Claude Haiku 4.5', inputPerMTok: 1, outputPerMTok: 5, approxScanCostUsd: 0.005 },
     { id: 'claude-sonnet-5', label: 'Claude Sonnet 5', inputPerMTok: 3, outputPerMTok: 15, approxScanCostUsd: 0.018 },
   ],
+}
+
+/**
+ * Retired vendor model IDs mapped to their current replacement so phones with a
+ * saved model from an older release keep working instead of failing 404.
+ */
+export const RETIRED_MODEL_REPLACEMENTS: Record<string, string> = {
+  'gemini-2.0-flash-lite': 'gemini-flash-lite-latest',
+  'gemini-2.0-flash': 'gemini-flash-latest',
+  'gemini-2.5-flash': 'gemini-flash-latest',
+  'gemini-2.5-pro': 'gemini-pro-latest',
+  'gemini-3.1-flash-lite-preview': 'gemini-flash-lite-latest',
+  'gemini-3.1-flash-lite': 'gemini-flash-lite-latest',
+}
+
+export function normalizeModelId(provider: ProviderId, saved: string | null | undefined): string {
+  const trimmed = (saved ?? '').trim()
+  if (!trimmed) return cheapestModel(provider).id
+  return RETIRED_MODEL_REPLACEMENTS[trimmed] ?? trimmed
 }
 
 /** Providers sorted cheapest-first. No badges, no editorializing. */

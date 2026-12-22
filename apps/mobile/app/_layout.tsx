@@ -1,8 +1,8 @@
-import { Stack, router, useRootNavigationState, useSegments } from 'expo-router'
+import { SplashScreen, Stack, router, useRootNavigationState, useSegments } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import Storage from 'expo-sqlite/kv-store'
-import { useEffect, useState } from 'react'
-import { Alert } from 'react-native'
+import { Component, useEffect, useState, type ReactNode } from 'react'
+import { Alert, ScrollView, Text, View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { LaunchCover } from '../src/components/LaunchScreen'
@@ -115,16 +115,50 @@ function Root() {
   )
 }
 
+export class RootErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null }
+
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+
+  componentDidCatch() {
+    // Ensure the native splash does not hide the fallback screen when startup throws early.
+    void SplashScreen?.hideAsync?.().catch(() => undefined)
+  }
+
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <ScrollView
+        style={{ flex: 1, backgroundColor: '#0B0B0F' }}
+        contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24, backgroundColor: '#0B0B0F' }}
+      >
+        <View>
+          <Text style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '600', marginBottom: 12 }}>
+            Nut AI could not start
+          </Text>
+          <Text selectable style={{ color: '#B5B8C5', fontSize: 14 }}>
+            {this.state.error.message || String(this.state.error)}
+          </Text>
+        </View>
+      </ScrollView>
+    )
+  }
+}
+
 export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <ThemeProvider>
-          <PublikGate>
-            <Root />
-          </PublikGate>
-          {/* The launch screen until the first screen is ready (blind test round 2, N9). */}
-          <LaunchCover />
+          <RootErrorBoundary>
+            <PublikGate>
+              <Root />
+            </PublikGate>
+            {/* The launch screen until the first screen is ready (blind test round 2, N9). */}
+            <LaunchCover />
+          </RootErrorBoundary>
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
