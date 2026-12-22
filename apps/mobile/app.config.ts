@@ -24,6 +24,12 @@ const HOME_SCREEN_NAME = identity.homeScreenName
 const CAMERA_TEXT = `${NAME} uses your camera to photograph meals and scan barcodes. A meal photo goes to the AI provider you choose, which reads the food.`
 const SLUG = 'nut-ai'
 const BUNDLE_ID = 'com.nutai.app'
+// com.nutai.app is registered to another Apple team, so self-builders can pass
+// a unique reverse-DNS IOS_BUNDLE_ID at prebuild time while the default stays
+// com.nutai.app for existing installs, Android, and CI workflows.
+const IOS_BUNDLE_ID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(process.env.IOS_BUNDLE_ID ?? '')
+  ? process.env.IOS_BUNDLE_ID!
+  : BUNDLE_ID
 const SCHEME = 'nutai'
 
 /**
@@ -81,7 +87,7 @@ const config: ExpoConfig = {
   // typecheck error, which is how this was caught.
 
   ios: {
-    bundleIdentifier: BUNDLE_ID,
+    bundleIdentifier: IOS_BUNDLE_ID,
     buildNumber: BUILD_NUMBER,
     // iPhone only (TARGETED_DEVICE_FAMILY = 1): no iPad layout is tested.
     supportsTablet: false,

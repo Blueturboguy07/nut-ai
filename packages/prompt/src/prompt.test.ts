@@ -242,6 +242,14 @@ describe('output caps and reasoning effort', () => {
     expect((buildOpenAIRequest({ ...base, maxTokens: 1000 }, 'k').body as any).max_tokens).toBe(1000)
   })
 
+  // Dec 2026: Gemini 3 at the default thinking level took up to 114 s on a
+  // free key, past the app's 90 s limit. Every Gemini request asks for "low".
+  it('every Gemini request asks for low thinking', () => {
+    expect((buildGeminiRequest(base, 'k').body as any).generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'low' })
+    const label = { model: 'x', imageBase64: 'AAAA' }
+    expect((buildLabelScanRequest('google', label, key).body as any).generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'low' })
+  })
+
   it('a label scan asks for 2,048 and a tool-less web lookup for 4,096', () => {
     const label = { model: 'x', imageBase64: 'AAAA' }
     expect((buildLabelScanRequest('anthropic', label, key).body as any).max_tokens).toBe(2048)

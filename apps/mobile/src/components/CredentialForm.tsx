@@ -91,10 +91,10 @@ export function CredentialForm({
     const acceptedKind = res.usedShape === 'bearer' ? 'oauth' : 'api_key'
     await saveCredential(provider, { kind: acceptedKind, value: value.trim() })
     await putSetting('provider', provider)
-    await putSetting('provider_model', model.id)
+    await putSetting('provider_model', res.modelId)
     setShape(res.usedShape)
     setOk(true)
-    onSaved(model.id)
+    onSaved(res.modelId)
   }
 
   return (

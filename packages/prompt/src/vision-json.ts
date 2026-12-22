@@ -1,4 +1,4 @@
-import { ANTHROPIC_BASE_URL, ANTHROPIC_OAUTH_BETA, GEMINI_BASE_URL, joinUrl, OPENAI_BASE_URL } from './providers.js'
+import { ANTHROPIC_BASE_URL, ANTHROPIC_OAUTH_BETA, GEMINI_BASE_URL, GEMINI_THINKING_CONFIG, joinUrl, OPENAI_BASE_URL } from './providers.js'
 import type { ProviderId, ProviderRequest } from './providers.js'
 
 /**
@@ -68,7 +68,7 @@ export function buildTextJsonRequest(
     headers: { 'x-goog-api-key': credential.value, 'content-type': 'application/json' },
     body: {
       contents: [{ role: 'user', parts: [{ text: input.instruction }] }],
-      generationConfig: { responseMimeType: 'application/json', maxOutputTokens: maxTokens },
+      generationConfig: { responseMimeType: 'application/json', maxOutputTokens: maxTokens, thinkingConfig: GEMINI_THINKING_CONFIG },
     },
     promptVersion,
   }
@@ -164,7 +164,7 @@ export function buildVisionJsonRequest(
           ],
         },
       ],
-      generationConfig: { responseMimeType: 'application/json', maxOutputTokens: maxTokens },
+      generationConfig: { responseMimeType: 'application/json', maxOutputTokens: maxTokens, thinkingConfig: GEMINI_THINKING_CONFIG },
     },
     promptVersion,
   }

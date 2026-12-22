@@ -1,4 +1,4 @@
-import { ANTHROPIC_BASE_URL, ANTHROPIC_OAUTH_BETA, GEMINI_BASE_URL, joinUrl, OPENAI_BASE_URL } from './providers.js'
+import { ANTHROPIC_BASE_URL, ANTHROPIC_OAUTH_BETA, GEMINI_BASE_URL, GEMINI_THINKING_CONFIG, joinUrl, OPENAI_BASE_URL } from './providers.js'
 import type { ProviderId, ProviderRequest } from './providers.js'
 
 /**
@@ -110,7 +110,7 @@ export function buildLabelScanRequest(
           ],
         },
       ],
-      generationConfig: { responseMimeType: 'application/json', maxOutputTokens: LABEL_MAX_TOKENS },
+      generationConfig: { responseMimeType: 'application/json', maxOutputTokens: LABEL_MAX_TOKENS, thinkingConfig: GEMINI_THINKING_CONFIG },
     },
     promptVersion: LABEL_SCAN_PROMPT_VERSION,
   }

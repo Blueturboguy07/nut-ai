@@ -90,6 +90,11 @@ export function geminiWireSchema(base: Record<string, unknown>): Record<string, 
   walk(out, (n) => {
     stripKeys(n, BOUND_KEYS)
     delete n.additionalProperties
+    if ('const' in n) {
+      // Gemini's OpenAPI 3.0 responseSchema rejects the draft-07 `const` keyword.
+      n['enum'] = [n['const']]
+      delete n['const']
+    }
     if (Array.isArray(n.type)) {
       const types = n.type.filter((t) => t !== 'null')
       if (types.length !== n.type.length) n.nullable = true
@@ -103,9 +108,13 @@ export function geminiWireSchema(base: Record<string, unknown>): Record<string, 
         delete n.anyOf
         Object.assign(n, only, { nullable: true })
         // The merged branch was cleaned on its own visit-to-come, but THIS node
-        // already had its cleanup — re-strip what the merge just copied in.
+        // already had its cleanup, so re-strip what the merge just copied in.
         stripKeys(n, BOUND_KEYS)
         delete n.additionalProperties
+        if ('const' in n) {
+          n['enum'] = [n['const']]
+          delete n['const']
+        }
       }
     }
   })

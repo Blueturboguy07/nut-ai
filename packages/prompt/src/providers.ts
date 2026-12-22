@@ -67,14 +67,54 @@ export const PROVIDER_MODELS: Record<ProviderId, ProviderModel[]> = {
     { id: 'gpt-4o', label: 'GPT-4o', inputPerMTok: 2.5, outputPerMTok: 10, approxScanCostUsd: 0.012 },
   ],
   google: [
-    { id: 'gemini-2.0-flash-lite', label: 'Gemini Flash-Lite', inputPerMTok: 0.075, outputPerMTok: 0.3, approxScanCostUsd: 0.0024 },
-    { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', inputPerMTok: 1.25, outputPerMTok: 10, approxScanCostUsd: 0.02 },
+    { id: 'gemini-flash-lite-latest', label: 'Gemini Flash-Lite (latest)', inputPerMTok: 0.3, outputPerMTok: 2.5, approxScanCostUsd: 0.0025 },
+    { id: 'gemini-flash-latest', label: 'Gemini Flash (latest)', inputPerMTok: 1.5, outputPerMTok: 7.5, approxScanCostUsd: 0.012 },
+    { id: 'gemini-pro-latest', label: 'Gemini Pro (latest)', inputPerMTok: 2, outputPerMTok: 12, approxScanCostUsd: 0.025 },
   ],
   anthropic: [
     { id: 'claude-haiku-4-5-20251001', label: 'Claude Haiku 4.5', inputPerMTok: 1, outputPerMTok: 5, approxScanCostUsd: 0.005 },
     { id: 'claude-sonnet-5', label: 'Claude Sonnet 5', inputPerMTok: 3, outputPerMTok: 15, approxScanCostUsd: 0.018 },
   ],
 }
+
+/**
+ * Retired vendor model IDs mapped to their current replacement so phones with a
+ * saved model from an older release keep working instead of failing 404.
+ */
+export const RETIRED_MODEL_REPLACEMENTS: Record<string, string> = {
+  'gemini-2.0-flash-lite': 'gemini-flash-lite-latest',
+  'gemini-2.0-flash': 'gemini-flash-latest',
+  'gemini-2.5-flash': 'gemini-flash-latest',
+  // Pro has no free tier (429 on a free key), so a saved retired Pro goes to Flash.
+  'gemini-2.5-pro': 'gemini-flash-latest',
+  'gemini-3.1-flash-lite-preview': 'gemini-flash-lite-latest',
+  'gemini-3.1-flash-lite': 'gemini-flash-lite-latest',
+}
+
+/**
+ * The model to call for a saved id. An offered id is kept; a retired id maps
+ * to its replacement; any other Google Pro id goes to Flash (Pro has no free
+ * tier); anything else this build does not offer (an unknown id, a publik tier
+ * left from an earlier mode) falls back to the provider's default.
+ */
+export function normalizeModelId(provider: ProviderId, saved: string | null | undefined): string {
+  const trimmed = (saved ?? '').trim()
+  const offered = (id: string) => PROVIDER_MODELS[provider].some((m) => m.id === id)
+  if (offered(trimmed)) return trimmed
+  const replacement = RETIRED_MODEL_REPLACEMENTS[trimmed]
+  if (replacement && offered(replacement)) return replacement
+  if (provider === 'google' && /^gemini-.*pro/.test(trimmed) && offered(GEMINI_FLASH)) return GEMINI_FLASH
+  return cheapestModel(provider).id
+}
+
+const GEMINI_FLASH = 'gemini-flash-latest'
+
+/**
+ * Gemini 3 models think before they answer, and on the free tier a scan at the
+ * default level took 17-114 s against the app's 90 s limit. "low" answered in
+ * 20-35 s with the same JSON (Dec 2026, free-tier key).
+ */
+export const GEMINI_THINKING_CONFIG = { thinkingLevel: 'low' } as const
 
 /** Providers sorted cheapest-first. No badges, no editorializing. */
 export function providersByPrice(): ProviderId[] {
@@ -290,6 +330,7 @@ export function buildGeminiRequest(input: BuildRequestInput, apiKey: string): Pr
         responseMimeType: 'application/json',
         ...(input.jsonSchema == null ? {} : { responseSchema: input.jsonSchema }),
         maxOutputTokens: input.maxTokens ?? SCAN_MAX_TOKENS,
+        thinkingConfig: GEMINI_THINKING_CONFIG,
       },
     },
     promptVersion: PROMPT_VERSION,
