@@ -85,16 +85,36 @@ export const RETIRED_MODEL_REPLACEMENTS: Record<string, string> = {
   'gemini-2.0-flash-lite': 'gemini-flash-lite-latest',
   'gemini-2.0-flash': 'gemini-flash-latest',
   'gemini-2.5-flash': 'gemini-flash-latest',
-  'gemini-2.5-pro': 'gemini-pro-latest',
+  // Pro has no free tier (429 on a free key), so a saved retired Pro goes to Flash.
+  'gemini-2.5-pro': 'gemini-flash-latest',
   'gemini-3.1-flash-lite-preview': 'gemini-flash-lite-latest',
   'gemini-3.1-flash-lite': 'gemini-flash-lite-latest',
 }
 
+/**
+ * The model to call for a saved id. An offered id is kept; a retired id maps
+ * to its replacement; any other Google Pro id goes to Flash (Pro has no free
+ * tier); anything else this build does not offer (an unknown id, a publik tier
+ * left from an earlier mode) falls back to the provider's default.
+ */
 export function normalizeModelId(provider: ProviderId, saved: string | null | undefined): string {
   const trimmed = (saved ?? '').trim()
-  if (!trimmed) return cheapestModel(provider).id
-  return RETIRED_MODEL_REPLACEMENTS[trimmed] ?? trimmed
+  const offered = (id: string) => PROVIDER_MODELS[provider].some((m) => m.id === id)
+  if (offered(trimmed)) return trimmed
+  const replacement = RETIRED_MODEL_REPLACEMENTS[trimmed]
+  if (replacement && offered(replacement)) return replacement
+  if (provider === 'google' && /^gemini-.*pro/.test(trimmed) && offered(GEMINI_FLASH)) return GEMINI_FLASH
+  return cheapestModel(provider).id
 }
+
+const GEMINI_FLASH = 'gemini-flash-latest'
+
+/**
+ * Gemini 3 models think before they answer, and on the free tier a scan at the
+ * default level took 17-114 s against the app's 90 s limit. "low" answered in
+ * 20-35 s with the same JSON (Dec 2026, free-tier key).
+ */
+export const GEMINI_THINKING_CONFIG = { thinkingLevel: 'low' } as const
 
 /** Providers sorted cheapest-first. No badges, no editorializing. */
 export function providersByPrice(): ProviderId[] {
@@ -310,6 +330,7 @@ export function buildGeminiRequest(input: BuildRequestInput, apiKey: string): Pr
         responseMimeType: 'application/json',
         ...(input.jsonSchema == null ? {} : { responseSchema: input.jsonSchema }),
         maxOutputTokens: input.maxTokens ?? SCAN_MAX_TOKENS,
+        thinkingConfig: GEMINI_THINKING_CONFIG,
       },
     },
     promptVersion: PROMPT_VERSION,

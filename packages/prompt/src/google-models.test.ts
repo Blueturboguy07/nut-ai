@@ -46,10 +46,21 @@ describe('normalizeModelId', () => {
         expect(normalizeModelId(provider, id)).toBe(id)
       }
     }
-    expect(normalizeModelId('google', 'gemini-3-flash-lite')).toBe('gemini-3-flash-lite')
     expect(normalizeModelId('openai', 'gpt-4o-mini')).toBe('gpt-4o-mini')
     expect(normalizeModelId('anthropic', 'claude-haiku-4-5-20251001')).toBe('claude-haiku-4-5-20251001')
-    expect(normalizeModelId('google', 'gemini-custom-preview')).toBe('gemini-custom-preview')
+  })
+
+  it('sends an unknown saved id to the provider default', () => {
+    expect(normalizeModelId('google', 'gemini-3-flash-lite')).toBe(cheapestModel('google').id)
+    expect(normalizeModelId('google', 'gemini-custom-preview')).toBe(cheapestModel('google').id)
+    expect(normalizeModelId('openai', 'publik-fast')).toBe(cheapestModel('openai').id)
+  })
+
+  // Dec 2026: Pro has no free tier, so a free key answers 429 on every scan.
+  it('sends a saved Pro id that is not offered to Flash, never to Pro', () => {
+    for (const id of ['gemini-2.5-pro', 'gemini-3.1-pro-preview', 'gemini-3-pro-preview']) {
+      expect(normalizeModelId('google', id), id).toBe('gemini-flash-latest')
+    }
   })
 
   it('returns the provider cheapest model for null, undefined, empty, or blank input', () => {
