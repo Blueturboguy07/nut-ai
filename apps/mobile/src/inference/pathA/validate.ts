@@ -238,7 +238,7 @@ export async function validateCredential(
         const active = (parsed.models ?? [])
           .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
           .map((m) => String(m.name ?? '').replace(/^models\//, ''))
-          .filter((id) => /^gemini-/.test(id) && !/(embedding|tts|live|audio|imagen|veo|aqa)/i.test(id))
+          .filter((id) => /^gemini-/.test(id) && !/(embedding|tts|speech|live|audio|image|veo|aqa|robotics|computer-use)/i.test(id))
         const fallback = active.find((id) => /flash-lite/i.test(id)) ?? active.find((id) => /flash/i.test(id)) ?? active[0]
         if (fallback) {
           selected = fallback
