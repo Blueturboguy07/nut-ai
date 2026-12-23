@@ -16,12 +16,64 @@ import * as SQLite from 'expo-sqlite'
  */
 class ExpoDbAdapter implements DbAdapter {
   /**
-   * One transaction at a time on this connection. withTransactionAsync does not
-   * queue, and when its BEGIN fails it still runs ROLLBACK, which undoes the
-   * transaction that was already open.
+   * The end of the line on this connection. A transaction and a single write
+   * each take a place in it, so a write never lands inside somebody else's
+   * transaction, where that one's ROLLBACK would undo it. withTransactionAsync
+   * does not queue by itself, and when its BEGIN fails it still runs ROLLBACK.
    */
-  private lastTransaction: Promise<unknown> = Promise.resolve()
+  private last: Promise<unknown> = Promise.resolve()
+  private readonly direct: DirectStatements
 
+  constructor(private readonly db: SQLite.SQLiteDatabase) {
+    this.direct = new DirectStatements(db)
+  }
+
+  private inLine<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.last.then(work)
+    this.last = run.catch(() => undefined)
+    return run
+  }
+
+  // A read waits for what was asked before it, and holds up nothing itself.
+  async all<T = Record<string, SqlValue>>(sql: string, params: readonly SqlValue[] = []): Promise<T[]> {
+    await this.last
+    return this.direct.all<T>(sql, params)
+  }
+
+  async get<T = Record<string, SqlValue>>(sql: string, params: readonly SqlValue[] = []): Promise<T | null> {
+    await this.last
+    return this.direct.get<T>(sql, params)
+  }
+
+  run(sql: string, params: readonly SqlValue[] = []): Promise<RunResult> {
+    return this.inLine(() => this.direct.run(sql, params))
+  }
+
+  exec(sql: string): Promise<void> {
+    return this.inLine(() => this.direct.exec(sql))
+  }
+
+  /**
+   * Inside `fn` use only `tx`. A call on this adapter waits for the
+   * transaction to end, so awaiting one in there would never return.
+   */
+  transaction<T>(fn: (tx: DbAdapter) => Promise<T>): Promise<T> {
+    return this.inLine(async () => {
+      let result!: T
+      await this.db.withTransactionAsync(async () => {
+        result = await fn(this.direct)
+      })
+      return result
+    })
+  }
+
+  close(): Promise<void> {
+    return this.inLine(() => this.direct.close())
+  }
+}
+
+/** Statements that go straight to the connection: the `tx` of a transaction. */
+class DirectStatements implements DbAdapter {
   constructor(private readonly db: SQLite.SQLiteDatabase) {}
 
   async all<T = Record<string, SqlValue>>(sql: string, params: readonly SqlValue[] = []): Promise<T[]> {
@@ -41,16 +93,9 @@ class ExpoDbAdapter implements DbAdapter {
     await this.db.execAsync(sql)
   }
 
-  async transaction<T>(fn: (tx: DbAdapter) => Promise<T>): Promise<T> {
-    let result!: T
-    const run = this.lastTransaction.then(() =>
-      this.db.withTransactionAsync(async () => {
-        result = await fn(this)
-      }),
-    )
-    this.lastTransaction = run.catch(() => undefined)
-    await run
-    return result
+  /** Already inside a transaction: the work joins it. */
+  transaction<T>(fn: (tx: DbAdapter) => Promise<T>): Promise<T> {
+    return fn(this)
   }
 
   async close(): Promise<void> {
