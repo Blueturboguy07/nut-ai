@@ -1,6 +1,6 @@
 import { router } from 'expo-router'
 import { useMemo } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   computeCalorieTarget,
@@ -243,9 +243,15 @@ export default function PlanScreen() {
             // Persist BEFORE navigating. A plan the user saw but the app forgot
             // is worse than no plan: they would arrive at a Today screen whose
             // targets contradict the screen they just approved.
-            void persistOnboarding(a, plan.target, plan.macros).then(() => {
-              router.replace('/(tabs)' as never)
-            })
+            void persistOnboarding(a, plan.target, plan.macros).then(
+              () => {
+                router.replace('/(tabs)' as never)
+              },
+              (e: unknown) => {
+                console.warn('set-up was not saved', e)
+                Alert.alert('Your plan could not be saved. Please try again.')
+              },
+            )
           }}
           style={[styles.cta, { backgroundColor: theme.text }]}
         >

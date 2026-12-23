@@ -15,6 +15,13 @@ import * as SQLite from 'expo-sqlite'
  * device.
  */
 class ExpoDbAdapter implements DbAdapter {
+  /**
+   * One transaction at a time on this connection. withTransactionAsync does not
+   * queue, and when its BEGIN fails it still runs ROLLBACK, which undoes the
+   * transaction that was already open.
+   */
+  private lastTransaction: Promise<unknown> = Promise.resolve()
+
   constructor(private readonly db: SQLite.SQLiteDatabase) {}
 
   async all<T = Record<string, SqlValue>>(sql: string, params: readonly SqlValue[] = []): Promise<T[]> {
@@ -36,9 +43,13 @@ class ExpoDbAdapter implements DbAdapter {
 
   async transaction<T>(fn: (tx: DbAdapter) => Promise<T>): Promise<T> {
     let result!: T
-    await this.db.withTransactionAsync(async () => {
-      result = await fn(this)
-    })
+    const run = this.lastTransaction.then(() =>
+      this.db.withTransactionAsync(async () => {
+        result = await fn(this)
+      }),
+    )
+    this.lastTransaction = run.catch(() => undefined)
+    await run
     return result
   }
 

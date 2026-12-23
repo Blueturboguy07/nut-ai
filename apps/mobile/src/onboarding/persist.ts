@@ -1,7 +1,6 @@
 import Storage from 'expo-sqlite/kv-store'
-import { migrate } from '@nutai/db-adapter'
 import type { CalorieTarget, MacroTargets } from '@nutai/goals'
-import { openUserDb } from '../db/expo-adapter'
+import { db as userDb } from '../data/repo'
 import { ONBOARDING_DONE_KEY } from './done-key'
 import {
   activityFor,
@@ -29,10 +28,9 @@ export async function persistOnboarding(
   target: CalorieTarget,
   macros: MacroTargets,
 ): Promise<void> {
-  const db = await openUserDb()
+  // The app's one handle: never a second migration beside it, and never closed.
+  const db = await userDb()
   const now = Date.now()
-
-  await migrate(db, now)
 
   const features = featureDefaultsFor(answers.blocker)
 
@@ -115,6 +113,5 @@ export async function persistOnboarding(
     }
   })
 
-  await db.close()
   await Storage.setItem(ONBOARDING_DONE_KEY, 'true')
 }

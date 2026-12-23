@@ -30,15 +30,30 @@ export { localDate, slotFor }
  * on days it should not admit.
  */
 
-let cached: DbAdapter | null = null
+let opening: Promise<DbAdapter> | null = null
 
-export async function db(): Promise<DbAdapter> {
-  if (cached) return cached
+/**
+ * The one handle on user.db, opened and migrated once per run.
+ *
+ * The PROMISE is kept, not the finished handle. Home asks four times at once on
+ * its first load, expo-sqlite gives every open the same connection, and four
+ * migrations on one connection undid each other: the version was recorded, the
+ * tables were not, and set-up could never be saved (0.1.11 and earlier).
+ */
+export function db(): Promise<DbAdapter> {
+  opening ??= openAndMigrate().catch((e: unknown) => {
+    // The next call tries again.
+    opening = null
+    throw e
+  })
+  return opening
+}
+
+async function openAndMigrate(): Promise<DbAdapter> {
   const handle = await openUserDb()
   await migrate(handle, Date.now())
   // Once per phone: the Food Database rows of versions up to 0.1.8 (manual-food.ts).
   await fixScaledSearchSnapshots(handle).catch(() => 0)
-  cached = handle
   return handle
 }
 

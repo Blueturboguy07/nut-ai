@@ -36,6 +36,14 @@ export async function migrate(db: DbAdapter, now: number): Promise<MigrationResu
   const from = await currentVersion(db)
   const applied: number[] = []
 
+  // Repair: app versions up to 0.1.11 could record version 1 and keep none of
+  // its tables. The baseline only creates what is missing, so no row is touched.
+  const baseline = MIGRATIONS[0]!
+  if (from >= baseline.version) {
+    const made = await db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_profile'")
+    if (!made) await db.transaction((tx) => tx.exec(baseline.sql))
+  }
+
   for (const m of MIGRATIONS) {
     if (m.version <= from) continue
     // Each migration is its own transaction. A failure leaves the database at the
