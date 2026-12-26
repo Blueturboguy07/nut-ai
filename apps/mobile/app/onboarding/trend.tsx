@@ -7,6 +7,7 @@ import { trendCopy } from '../../src/onboarding/goal-copy'
 import { inferredGoal, useAnswers } from '../../src/onboarding/store'
 import { useTheme } from '../../src/theme/ThemeProvider'
 import { radius, space, type } from '../../src/theme/tokens'
+import { SourcesLink } from '../../src/components/SourcesLink'
 
 /**
  * What logging shows you, for the person's goal.
@@ -36,6 +37,9 @@ export default function TrendScreen() {
             <Text style={[type.body, { color: theme.text, flex: 1, lineHeight: 23 }]}>{f}</Text>
           </View>
         ))}
+      </View>
+      <View style={{ marginTop: space.md }}>
+        <SourcesLink screen="onboarding" note={false} />
       </View>
     </OnboardingScreen>
   )

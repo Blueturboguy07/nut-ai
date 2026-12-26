@@ -7,6 +7,8 @@ import { nextRoute, stepIndex, TOTAL_STEPS } from '../../src/onboarding/flow'
 import { inferredGoal, kgToLb, lbToKg, MAINTAIN_THRESHOLD_LB, setAnswer, useAnswers } from '../../src/onboarding/store'
 import { useTheme } from '../../src/theme/ThemeProvider'
 import { radius, space, type } from '../../src/theme/tokens'
+import { SourcesLink } from '../../src/components/SourcesLink'
+import { UNDERWEIGHT_NOTE } from '../../src/health-sources'
 
 const GOAL_LABEL = { lose: 'Lose weight', maintain: 'Maintain', gain: 'Gain weight' } as const
 
@@ -80,11 +82,13 @@ export default function DesiredWeightScreen() {
       {underweight ? (
         <View style={[styles.note, { backgroundColor: theme.uncertainBg }]}>
           <Text style={[type.caption, { color: theme.text }]}>
-            That target is below a BMI of 18.5. You can still choose it — we just want you to
-            know, and we'll never set a calorie target below a safe floor.
+            {UNDERWEIGHT_NOTE}
           </Text>
         </View>
       ) : null}
+      <View style={{ marginTop: space.md }}>
+        <SourcesLink screen="desired-weight" note={false} />
+      </View>
     </OnboardingScreen>
   )
 }

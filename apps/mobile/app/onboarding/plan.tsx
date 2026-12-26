@@ -10,6 +10,8 @@ import {
 } from '@nutai/goals'
 import { Icon, type IconName } from '../../src/components/Icon'
 import { ProgressChart } from '../../src/components/onboarding/Charts'
+import { SourcesLink } from '../../src/components/SourcesLink'
+import { FLOOR_REASON } from '../../src/health-sources'
 import { StatusBarScrim } from '../../src/components/StatusBarScrim'
 import { planDateLine, planGoalLine } from '../../src/onboarding/goal-copy'
 import { persistOnboarding } from '../../src/onboarding/persist'
@@ -157,6 +159,10 @@ export default function PlanScreen() {
             <MacroCard label="Carbs" value={plan.macros.carbs_g} icon="carbs" color={theme.carbs} />
             <MacroCard label="Fats" value={plan.macros.fat_g} icon="fat" color={theme.fat} />
           </View>
+          {/* App Store 1.4.1 (Dec 2026): the sources, one tap from the target. */}
+          <View style={{ marginTop: space.sm }}>
+            <SourcesLink screen="plan" />
+          </View>
         </View>
 
         {/* The floor clamp explains itself, in words, right where it applied. */}
@@ -164,8 +170,7 @@ export default function PlanScreen() {
           <View style={[styles.notice, { backgroundColor: theme.uncertainBg }]}>
             <Text style={[type.bodyStrong, { color: theme.text }]}>We raised your target</Text>
             <Text style={[type.caption, { color: theme.text, marginTop: space.xs }]}>
-              {plan.target.floorExplanation} Eating below that is not a faster route to your goal,
-              it is a slower one with worse side effects.
+              {plan.target.floorExplanation} {FLOOR_REASON}
             </Text>
           </View>
         ) : null}
@@ -196,6 +201,9 @@ export default function PlanScreen() {
               />
             ) : null}
             <MathRow label="Your daily target" value={`${Math.round(plan.target.target)} kcal`} strong />
+          </View>
+          <View style={{ marginTop: space.sm }}>
+            <SourcesLink screen="plan" note={false} />
           </View>
         </View>
 

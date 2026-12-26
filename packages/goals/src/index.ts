@@ -113,6 +113,25 @@ export function safeFloor(sex: Sex, bmr: number): number {
   return Math.max(FLAT_FLOOR_KCAL[sex], 1.2 * bmr)
 }
 
+/** A stored sex value as this math reads it: anything else is 'unspecified'. */
+export function sexOf(v: unknown): Sex {
+  return v === 'male' || v === 'female' ? v : 'unspecified'
+}
+
+/**
+ * An adaptive target (step 8), never below the plan's floor (step 4): the app
+ * says it never sets a target below the floor, so the adaptive loop may not
+ * either. A missing BMR counts as 0, so only the flat floor applies.
+ */
+export function adaptiveTargetWithFloor(
+  kcal: number,
+  sex: Sex,
+  bmr: number | null | undefined,
+): { target: number; floorApplied: boolean } {
+  const floor = safeFloor(sex, typeof bmr === 'number' && Number.isFinite(bmr) ? bmr : 0)
+  return kcal < floor ? { target: floor, floorApplied: true } : { target: kcal, floorApplied: false }
+}
+
 export interface TargetInputs extends BodyInputs {
   activity: ActivityLevel
   goal: Goal

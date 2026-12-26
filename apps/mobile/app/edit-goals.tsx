@@ -7,6 +7,7 @@ import { KEYBOARD_DONE_ID, KeyboardDoneBar } from '../src/components/KeyboardDon
 import { currentGoal, overrideTargets, type CurrentGoal } from '../src/data/repo'
 import { useTheme } from '../src/theme/ThemeProvider'
 import { radius, space, tap, type } from '../src/theme/tokens'
+import { SourcesLink } from '../src/components/SourcesLink'
 
 /**
  * Edit nutrition goals.
@@ -93,8 +94,10 @@ export default function EditGoals() {
           </View>
           <Text style={[type.caption, { color: theme.textMuted, marginTop: space.xs, lineHeight: 18 }]}>
             Carbs are always the remainder, so your four numbers can never disagree with each other.
-            Change calories, protein or fat and this re-solves.
+            Change calories, protein or fat and this re-solves: carbs (g) = (calories − 4 × protein − 9 ×
+            fat) ÷ 4.
           </Text>
+          <SourcesLink screen="edit-goals" />
         </View>
 
         {impossible ? (
