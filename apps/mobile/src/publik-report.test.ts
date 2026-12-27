@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ts from 'typescript'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { APP_SLUG, APP_VERSION } from './inference/publik-core'
 
 // "Report a Bug" (publik-report.tsx) without a screen. No test calls a server.
@@ -11,17 +11,18 @@ const mobile = join(__dirname, '..')
 const source = readFileSync(join(__dirname, 'publik-report.tsx'), 'utf8')
 const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
 
-function load() {
+function load(OS = 'android', has: Record<string, unknown> = {}) {
   const packages: Record<string, unknown> = {
     react: {}, 'react/jsx-runtime': {}, 'react-native-safe-area-context': {},
     'react-native': {
-      Platform: { OS: 'android', constants: { Release: '16', Brand: 'google', Model: 'Pixel 9' } },
+      Platform: { OS, constants: { Release: '16', Brand: 'google', Model: 'Pixel 9' } },
       Dimensions: { get: () => ({ width: 411, height: 914 }) }, DeviceEventEmitter: { addListener: () => undefined },
       Linking: { addEventListener: () => undefined, getInitialURL: async () => null },
+      Settings: { get: () => undefined, watchKeys: () => undefined },
     },
-    './build-flags': { PUBLIK_TEST_HOOKS: false }, './inference/credentials': {}, './inference/publik': {},
+    './build-flags': { PUBLIK_TEST_HOOKS: false }, './inference/credentials': { loadCredential: async () => null }, './inference/publik': {},
     './inference/publik-copy': { APP_NAME: 'publik Nut AI' },
-    './inference/publik-core': { APP_SLUG, APP_VERSION }, './theme/tokens': { lightTheme: {}, darkTheme: {} },
+    './inference/publik-core': { APP_SLUG, APP_VERSION }, './theme/tokens': { lightTheme: {}, darkTheme: {} }, ...has,
   }
   const out: Record<string, any> = {}
   new Function('require', 'exports', code)((name: string) => {
@@ -68,6 +69,35 @@ test('"Also sent" has no key, no path and no food', () => {
   const result = readFileSync(join(mobile, 'app/result.tsx'), 'utf8')
   expect(result).toContain('noteError(fault)')
   expect(result).not.toMatch(/fault = [^\n]*phase\.message/)
+})
+
+/** <ReportPage /> on an iPhone, with a pretended React. `draw` gives the Modals that are there. */
+function phone() {
+  const hooks: any[] = [], effects: (() => void)[] = [], jsx = (type: unknown, props: any, key: string) => ({ type, props, key: Number(key) })
+  let i = 0
+  const effect = (f: () => unknown, deps: unknown[]) => { const k = i++, old = hooks[k]; if (old && deps.every((d, n) => d === old.deps[n])) return; hooks[k] = { deps }; effects.push(() => { old?.end?.(); hooks[k].end = f() }) }
+  const a = load('ios', {
+    react: { useState: (f: () => unknown) => [(hooks[i] ??= { v: f() }, hooks[i++].v)], useEffect: effect, useLayoutEffect: effect, useSyncExternalStore: (_: unknown, get: () => unknown) => get() },
+    'react/jsx-runtime': { jsx, jsxs: jsx },
+  })
+  const draw = (): any[] => { i = 0; const { children } = a.ReportPage().props; effects.splice(0).forEach(f => f()); return children }
+  draw()
+  return { open: () => { a.openReport(); return draw() }, draw }
+}
+
+test('iPhone: a page that is slow, or that iOS takes away, leaves no button that does nothing', () => {
+  vi.useFakeTimers()
+  const { open, draw } = phone(), wait = () => { vi.advanceTimersByTime(3000); return draw() }, first = open()[0].key
+  let modals: any[] = []
+  for (let i = 0; i < 9; i++) { modals = wait(); expect(modals[0].key).toBe(first); expect(modals.length).toBeLessThan(5) } // the first one can be on its way: it stays
+  modals[0].props.onShow(); modals = draw()
+  expect(modals.map(m => m.key)).toEqual([first]) // the page is there: the other Modals go
+  expect(wait()).toHaveLength(1)
+  modals[0].props.onDismiss(); draw()
+  expect(wait()).toHaveLength(2) // the page went and nobody closed it: it comes again
+  modals = draw(); modals[1].props.onShow(); modals = draw(); modals[0].props.onRequestClose(); draw(); modals[0].props.onDismiss(); draw()
+  expect(wait()).toHaveLength(1); expect(draw()[0].props.visible).toBe(false)
+  vi.useRealTimers()
 })
 
 test('the page can open over a modal screen and over the + menu', () => {

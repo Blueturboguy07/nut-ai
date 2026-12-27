@@ -169,13 +169,15 @@ export function ReportPage() {
     return () => { places.splice(places.indexOf(me), 1); if (now.place === me) set({ place: last(), shown: false }) }
   }, [me])
   // iOS shows nothing over a sheet of the system (a browser page) and does not try again. So a new Modal tries every 3 seconds: the page comes when that sheet is closed.
-  // The Modals before it stay for some turns. On a slow phone one of them can be on its way, and iOS leaves an empty page when that one goes. Only one can show.
+  // The first Modal and the last ones before it stay: on a slow phone one of them can be on its way. When that one goes, iOS takes its page away,
+  // and React Native tells `onShow` to another Modal, with nothing on the screen. `onDismiss` comes then, and the page tries again.
   useEffect(() => {
     if (Platform.OS !== 'ios' || !here || shown) return
-    const again = setTimeout(() => { if (!now.shown) set({ turns: [...turns, ++turn].slice(-3) }) }, 3000)
+    const again = setTimeout(() => { if (!now.shown) set({ turns: [...turns.slice(0, 1), ...turns.slice(1).slice(-2), ++turn] }) }, 3000)
     return () => clearTimeout(again)
   }, [here, shown, turns])
-  return <>{turns.map(n => <Modal key={n} visible={here} animationType="slide" statusBarTranslucent {...{ navigationBarTranslucent: true }} supportedOrientations={['portrait', 'landscape']} onShow={() => { if (now.open && now.turns.includes(n)) set({ shown: true }) }} onRequestClose={closeReport}>
+  // Only one can show, and then the others go: a Modal that iOS never showed does not close, and it lies over the app and takes every tap.
+  return <>{turns.map(n => <Modal key={n} visible={here} animationType="slide" statusBarTranslucent {...{ navigationBarTranslucent: true }} supportedOrientations={['portrait', 'landscape']} onShow={() => { if (now.open && now.turns.includes(n)) set({ shown: true, turns: [n] }) }} onDismiss={() => { if (now.open) set({ shown: false }) }} onRequestClose={closeReport}>
     <SafeAreaProvider><Page /></SafeAreaProvider>
   </Modal>)}</>
 }
