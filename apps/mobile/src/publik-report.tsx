@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 // "Report a Bug" for React Native 0.74 or later and Expo (publik). It needs react-native-safe-area-context.
 // Change only the part "Your app".
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { DeviceEventEmitter, Dimensions, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Settings, Text, TextInput, View, useColorScheme, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { PUBLIK_TEST_HOOKS } from './build-flags'
@@ -56,8 +56,8 @@ export function details() {
 
 // ---- The report. It stays when the page closes, until it is sent. ----
 type Picture = { uri: string; type: string; size?: number }
-type Report = { open: boolean; shown: boolean; turn: number; place?: object; text: string; email: string; pictures: Picture[]; details: string; key: string; state: '' | 'sending' | 'sent'; error: string }
-let now: Report = { open: false, shown: false, turn: 0, text: '', email: '', pictures: [], details: '', key: '', state: '', error: '' }
+type Report = { open: boolean; shown: boolean; turns: number[]; place?: object; text: string; email: string; pictures: Picture[]; details: string; key: string; state: '' | 'sending' | 'sent'; error: string }
+let now: Report = { open: false, shown: false, turns: [], text: '', email: '', pictures: [], details: '', key: '', state: '', error: '' }
 const views = new Set<() => void>()
 const set = (part: Partial<Report>) => { now = { ...now, ...part }; views.forEach(f => f()) }
 const listen = (f: () => void) => { views.add(f); return () => { views.delete(f) } }
@@ -65,11 +65,13 @@ const useReport = () => useSyncExternalStore(listen, () => now, () => now)
 
 /** The <ReportPage /> that are there. The page opens from the last one: iOS shows nothing over a screen that lies under another. */
 const places: object[] = [], last = () => places[places.length - 1]
+let turn = 0
 
 export function openReport() {
-  if (now.open && now.shown) return
-  // A new `turn` makes a new Modal: iOS shows none while a sheet of the app is open, and does not try again.
-  set({ open: true, turn: now.turn + 1, place: last(), error: '', details: details(), state: now.state === 'sending' ? 'sending' : '' })
+  // On the iPhone a page that is asked for and not there yet is on its way, or <ReportPage /> tries again.
+  if (now.open && (now.shown || (Platform.OS === 'ios' && now.place === last()))) return
+  // A new turn makes a new Modal, with the text that is there now.
+  set({ open: true, shown: false, turns: [++turn], place: last(), error: '', details: details(), state: now.state === 'sending' ? 'sending' : '' })
   installKey().then(k => set({ key: /^pk_[\w.-]+$/.test(k ?? '') ? k! : '' }), () => set({ key: '' }))
 }
 const closeReport = () => set({ open: false, shown: false })
@@ -155,22 +157,21 @@ export function BugButton({ floating, style }: { floating?: boolean; style?: Sty
 
 /** Put it one time into the root of the app, before the gate and the navigator. And one time into each screen or Modal that lies over the others. */
 export function ReportPage() {
-  const { open, shown, turn, place } = useReport(), [me] = useState(() => ({})), tries = useRef(0), here = open && place === me
+  const { open, shown, turns, place } = useReport(), [me] = useState(() => ({})), here = open && place === me
   useLayoutEffect(() => {
     places.push(me); if (!now.place) set({ place: me })
     return () => { places.splice(places.indexOf(me), 1); if (now.place === me) set({ place: last(), shown: false }) }
   }, [me])
-  // iOS shows nothing over a sheet of the system (a browser page) and does not try again: the page comes when that sheet is closed.
-  // A new try ends the one before it. On a slow phone that page can still be on its way, so the wait grows: 3, 6, 9 seconds.
+  // iOS shows nothing over a sheet of the system (a browser page) and does not try again. So a new Modal tries every 3 seconds: the page comes when that sheet is closed.
+  // The Modals before it stay for some turns. On a slow phone one of them can be on its way, and iOS leaves an empty page when that one goes. Only one can show.
   useEffect(() => {
-    if (Platform.OS !== 'ios' || !here || shown) { tries.current = 0; return }
-    tries.current = Math.min(tries.current + 1, 3)
-    const again = setTimeout(() => { if (!now.shown) set({ turn: turn + 1, place: last() }) }, tries.current * 3000)
+    if (Platform.OS !== 'ios' || !here || shown) return
+    const again = setTimeout(() => { if (!now.shown) set({ turns: [...turns, ++turn].slice(-3) }) }, 3000)
     return () => clearTimeout(again)
-  }, [here, shown, turn])
-  return <Modal key={turn} visible={here} animationType="slide" statusBarTranslucent {...{ navigationBarTranslucent: true }} supportedOrientations={['portrait', 'landscape']} onShow={() => { if (now.turn === turn) set({ shown: true }) }} onRequestClose={closeReport}>
+  }, [here, shown, turns])
+  return <>{turns.map(n => <Modal key={n} visible={here} animationType="slide" statusBarTranslucent {...{ navigationBarTranslucent: true }} supportedOrientations={['portrait', 'landscape']} onShow={() => { if (now.open && now.turns.includes(n)) set({ shown: true }) }} onRequestClose={closeReport}>
     <SafeAreaProvider><Page /></SafeAreaProvider>
-  </Modal>
+  </Modal>)}</>
 }
 
 function Page() {
