@@ -29,7 +29,7 @@ const BUG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAA8BAMAAADI0sRBA
 const HIDE: [RegExp, string | ((all: string, keep?: string) => string)][] = [
   [/bearer\s+\S+/gi, 'Bearer [key]'],
   [/(?<![a-z])(pk_|pat_|pbt_|sk-)[\w.-]+/gi, '[key]'],
-  [/\S+@\S+\.\w+/g, '[mail]'],
+  [/\S+@[^\s@]+\.\w+/g, '[mail]'],
   [/(https?:\/\/[^\s?#]+)[?#]\S*/gi, (_, url = '') => url],
   // A path to the next `"` or `: `, because a name of a file can have spaces.
   [/(\b(file|content|ph):\/{1,3}|\\\\(?=\w)|(?<![\w/.])((~|[a-z]:)[/\\]|[/\\](users|home|root|data|storage|sdcard|mnt|media|volumes|private|var|tmp)[/\\]))((?!: )[^"\n])*/gi, '[path]'],
