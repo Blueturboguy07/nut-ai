@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Icon, type IconName } from '../../src/components/Icon'
+import { ReportPage } from '../../src/publik-report'
 import { startScan } from '../../src/scan/orchestrator'
 import { pickMealPhoto } from '../../src/scan/pick-photo'
 import { setPhase } from '../../src/scan/store'
@@ -148,6 +149,7 @@ export default function TabLayout() {
             </Pressable>
           </View>
         </Pressable>
+        <ReportPage />
       </Modal>
     </>
   )

@@ -102,7 +102,11 @@ function Root() {
   return (
     <>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.bg } }}>
+      <Stack
+        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.bg } }}
+        // "Report a Bug" from the menu of the app's icon opens over a modal screen too.
+        screenLayout={({ children }) => <>{children}<ReportPage /></>}
+      >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="onboarding" />
         {/* Full-screen flows are native modals: swipe-to-dismiss on iOS. */}
@@ -163,6 +167,8 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <ThemeProvider>
+          {/* "Report a Bug" is next to the gate and the fallback screen, not inside them: it opens from both. */}
+          <ReportPage />
           <RootErrorBoundary>
             <PublikGate>
               <Root />
@@ -170,8 +176,6 @@ export default function RootLayout() {
             {/* The launch screen until the first screen is ready (blind test round 2, N9). */}
             <LaunchCover />
           </RootErrorBoundary>
-          {/* "Report a Bug" is next to the gate and the fallback screen, not inside them: it opens from both. */}
-          <ReportPage />
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

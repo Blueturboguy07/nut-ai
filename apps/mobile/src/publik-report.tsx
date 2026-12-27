@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 // "Report a Bug" for React Native 0.74 or later and Expo (publik). It needs react-native-safe-area-context.
 // Change only the part "Your app".
-import { useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { DeviceEventEmitter, Dimensions, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Settings, Text, TextInput, View, useColorScheme, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { PUBLIK_TEST_HOOKS } from './build-flags'
@@ -56,17 +56,20 @@ export function details() {
 
 // ---- The report. It stays when the page closes, until it is sent. ----
 type Picture = { uri: string; type: string; size?: number }
-type Report = { open: boolean; shown: boolean; turn: number; text: string; email: string; pictures: Picture[]; details: string; key: string; state: '' | 'sending' | 'sent'; error: string }
+type Report = { open: boolean; shown: boolean; turn: number; place?: object; text: string; email: string; pictures: Picture[]; details: string; key: string; state: '' | 'sending' | 'sent'; error: string }
 let now: Report = { open: false, shown: false, turn: 0, text: '', email: '', pictures: [], details: '', key: '', state: '', error: '' }
 const views = new Set<() => void>()
 const set = (part: Partial<Report>) => { now = { ...now, ...part }; views.forEach(f => f()) }
 const listen = (f: () => void) => { views.add(f); return () => { views.delete(f) } }
 const useReport = () => useSyncExternalStore(listen, () => now, () => now)
 
+/** The <ReportPage /> that are there. The page opens from the last one: iOS shows nothing over a screen that lies under another. */
+const places: object[] = [], last = () => places[places.length - 1]
+
 export function openReport() {
   if (now.open && now.shown) return
   // A new `turn` makes a new Modal: iOS shows none while a sheet of the app is open, and does not try again.
-  set({ open: true, turn: now.turn + 1, error: '', details: details(), state: now.state === 'sending' ? 'sending' : '' })
+  set({ open: true, turn: now.turn + 1, place: last(), error: '', details: details(), state: now.state === 'sending' ? 'sending' : '' })
   installKey().then(k => set({ key: /^pk_[\w.-]+$/.test(k ?? '') ? k! : '' }), () => set({ key: '' }))
 }
 const closeReport = () => set({ open: false, shown: false })
@@ -150,10 +153,20 @@ export function BugButton({ floating, style }: { floating?: boolean; style?: Sty
   </Pressable>
 }
 
-/** Put it one time into the root of the app, inside no gate and no navigator. */
+/** Put it one time into the root of the app, before the gate and the navigator. And one time into each screen or Modal that lies over the others. */
 export function ReportPage() {
-  const { open, turn } = useReport()
-  return <Modal key={turn} visible={open} animationType="slide" statusBarTranslucent {...{ navigationBarTranslucent: true }} supportedOrientations={['portrait', 'landscape']} onShow={() => set({ shown: true })} onRequestClose={closeReport}>
+  const { open, shown, turn, place } = useReport(), [me] = useState(() => ({})), here = open && place === me
+  useLayoutEffect(() => {
+    places.push(me); if (!now.place) set({ place: me })
+    return () => { places.splice(places.indexOf(me), 1); if (now.place === me) set({ place: last(), shown: false }) }
+  }, [me])
+  // iOS shows nothing over a sheet of the system (a browser page) and does not try again: the page comes when that sheet is closed.
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !here || shown) return
+    const again = setTimeout(() => set({ turn: turn + 1, place: last() }), 3000)
+    return () => clearTimeout(again)
+  }, [here, shown, turn])
+  return <Modal key={turn} visible={here} animationType="slide" statusBarTranslucent {...{ navigationBarTranslucent: true }} supportedOrientations={['portrait', 'landscape']} onShow={() => set({ shown: true })} onRequestClose={closeReport}>
     <SafeAreaProvider><Page /></SafeAreaProvider>
   </Modal>
 }

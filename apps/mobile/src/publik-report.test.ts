@@ -70,6 +70,11 @@ test('"Also sent" has no key, no path and no food', () => {
   expect(result).not.toMatch(/fault = [^\n]*phase\.message/)
 })
 
+test('the page can open over a modal screen and over the + menu', () => {
+  expect(readFileSync(join(mobile, 'app/_layout.tsx'), 'utf8')).toMatch(/screenLayout=.*<ReportPage \/>/)
+  expect(readFileSync(join(mobile, 'app/(tabs)/_layout.tsx'), 'utf8')).toMatch(/<ReportPage \/>\s*<\/Modal>/)
+})
+
 test('the menu of the app icon has "Report a Bug"', () => {
   expect(readFileSync(join(mobile, 'app.config.ts'), 'utf8')).toContain("'./plugins/publik-report-plugin/index.js'")
   const plugin = createRequire(__filename)('../plugins/publik-report-plugin/index.js')
