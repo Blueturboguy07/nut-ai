@@ -204,7 +204,8 @@ function Page() {
         </View>
       </>}
       {field('Email (optional)', { value: email, onChangeText: t => set({ email: t }), maxLength: 320, placeholder: 'We write to you when it is fixed', keyboardType: 'email-address', autoCapitalize: 'none', autoComplete: 'email', autoCorrect: false })}
-      <Text selectable style={{ color: c.muted, fontSize: 12, lineHeight: 17, marginTop: 20 }}>{`Also sent:\n${details}${key ? '\n\nYour publik sign-in goes with it, so that we can answer to your account.' : ''}`}</Text>
+      {/* Android gives the focus to a text that can be selected, and then the page opens at its end on a small phone. */}
+      <Text selectable={Platform.OS === 'ios'} style={{ color: c.muted, fontSize: 12, lineHeight: 17, marginTop: 20 }}>{`Also sent:\n${details}${key ? '\n\nYour publik sign-in goes with it, so that we can answer to your account.' : ''}`}</Text>
     </ScrollView>}
     <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: Math.max(12, edge.bottom), gap: 10 }}>
       {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={{ color: c.text, fontSize: 14, lineHeight: 19 }}>{error}</Text>}
