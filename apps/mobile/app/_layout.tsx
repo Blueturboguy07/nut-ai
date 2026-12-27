@@ -89,8 +89,8 @@ function Root() {
   useOnboardingGate()
 
   // The names of the pages for "Report a Bug": the names of the routes, nothing that the person typed.
-  const page = useSegments().join('/')
-  useEffect(() => notePage(page || 'home'), [page])
+  const page = useSegments().filter((s) => !s.startsWith('(')).join('/') || 'home'
+  useEffect(() => notePage(page), [page])
 
   // A reinstall keeps the publik key (Keychain) but not the app's storage:
   // keep the sign-in, and read the plan again, so every screen shows one

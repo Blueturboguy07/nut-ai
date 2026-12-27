@@ -132,7 +132,7 @@ if (Platform.OS === 'ios') {
   const asked = () => { if (Settings.get('publikReport')) { Settings.set({ publikReport: false }); openReport() } }
   Settings.watchKeys('publikReport', asked); asked()
 } else if (Platform.OS === 'android') {
-  const asked = (url?: string | null) => { if (url?.startsWith('publik-report:')) openReport() }
+  const asked = (url?: string | null) => { if (Date.now() - Number(/^publik-report:.*[?]at=(\d+)/.exec(url ?? '')?.[1] ?? 0) < 60_000) openReport() }
   DeviceEventEmitter.addListener('publikReport', openReport)
   Linking.addEventListener('url', e => asked(e.url)); Linking.getInitialURL().then(asked, () => { /* no address */ })
 }

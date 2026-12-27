@@ -15,7 +15,8 @@ class ReportShortcut : Activity() {
     super.onCreate(savedInstanceState)
     val running = (application as ReactApplication).reactHost?.currentReactContext
     val app = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    if (running == null) app.setAction(Intent.ACTION_VIEW).setData(Uri.parse("publik-report:///"))
+    // The time, because Android gives this address again when it ends the app and the person opens it from the list of apps.
+    if (running == null) app.setAction(Intent.ACTION_VIEW).setData(Uri.parse("publik-report:///?at=${System.currentTimeMillis()}"))
     startActivity(app)
     running?.emitDeviceEvent("publikReport", null)
     finish()
