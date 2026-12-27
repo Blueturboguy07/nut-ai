@@ -35,6 +35,10 @@ const HIDE: [RegExp, string | ((all: string, keep?: string) => string)][] = [
   [/(\b(file|content|ph):\/{1,3}|\\\\(?=\w)|(?<![\w/.])((~|[a-z]:)[/\\]|[/\\](users|home|root|data|storage|sdcard|mnt|media|volumes|private|var|tmp)[/\\]))((?!: )[^"\n])*/gi, '[path]'],
   // The name of a file without its path, and every name in curly quotes.
   [/“[^”\n]*”|„[^“”\n]*[“”]|«[^»\n]*»/g, '“...”'],
+  // "Couldn't open Anna Miller: denied": all up to ": " is a name, also with no ending. The error behind it often has the name again.
+  [/\b((?:could(?: not|n['’]t)|can(?:not|['’]t)|failed to|unable to) (?:open|place|read|write) )(?!propert|a named|the ['"]|"?\[path\]"?:)(.+?)(?=:\s)(?:: \2(?=:\s|$))*/gi, (_, words = '') => `${words}[file]`],
+  // A word with any ending, and the words before it. Not a version, a host, a type of error or a call in code.
+  [/((?:^|\n|:\s|(?<!\w)'|"|["'`][^\w\s"'`]* |https?:\/\/\S+ )(?:(?:could(?: not|n['’]t)|can(?:not|['’]t)|failed to|unable to) \w+ )?)[^:"'`\n]*(?:(?:(?<=\w)'(?=\w)|:(?=[^\s/]))[^:"'`\n]*)*[^\s:"'`](?<!\b(?:java|kotlin|android)x?\.[\w.$]{0,80})\.(?!(?:com|org|net|io)\b|\w*(?:error|exception)\b)(?:[a-z][a-z\d]+|7z|3ds|3mf|3gp|3fr)(?![a-z\d_@/\\(-]|\.\w|:\d|\)? is (?:not (?:a (?:function|constructor)|defined|iterable|an object)|undefined|null))/gi, (_, words = '') => `${words}[file]`],
   [/((?<!\w)'|")?(?:(?<=['"])[^'"\n]*|[^\s"'`<>(]+)\.(?:pdf|docx?|xlsx?|pptx?|txt|md|csv|rtf|png|jpe?g|gif|webp|heic|svg|psd|mp3|wav|m4a|flac|midi?|mp4|mov|mkv|webm|zip|srt|epub)\b/gi, (_, quote = '') => `${quote}[file]`],
   [/\s+/g, ' '],
 ]
