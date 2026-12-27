@@ -1,5 +1,5 @@
 import { router } from 'expo-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ActivityIndicator,
   Image,
@@ -32,6 +32,7 @@ import {
   useScan,
   type WebLookupState,
 } from '../src/scan/store'
+import { noteError } from '../src/publik-report'
 import { useTheme } from '../src/theme/ThemeProvider'
 import { KEYBOARD_DONE_ID, KeyboardDoneBar } from '../src/components/KeyboardDone'
 import { MIN_TAP_TARGET, radius, space, tap, tapIcon, type } from '../src/theme/tokens'
@@ -60,6 +61,10 @@ export default function Result() {
   const [logging, setLogging] = useState(false)
   const [fixOpen, setFixOpen] = useState(false)
   const [fixText, setFixText] = useState('')
+
+  // For "Report a Bug": the kind of the failure, not its sentence, because that sentence can name the food.
+  const fault = phase.kind === 'failed' ? `A scan failed (${phase.failureKind ?? 'no kind'})` : ''
+  useEffect(() => noteError(fault), [fault])
 
   if (phase.kind === 'analyzing' || phase.kind === 'captured') {
     const stage = phase.kind === 'analyzing' ? phase.stage : 'preparing'

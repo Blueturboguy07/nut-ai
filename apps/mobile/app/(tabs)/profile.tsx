@@ -35,6 +35,7 @@ import { supportUrl } from '../../src/support'
 import { CANCEL_PLAN_NOTE, CANCEL_PLAN_URL, cancelPlanStep, NO_PLAN_BODY, NO_PLAN_TITLE } from '../../src/cancel-plan'
 import { SourcesLink } from '../../src/components/SourcesLink'
 import { Icon } from '../../src/components/Icon'
+import { BugButton } from '../../src/publik-report'
 import { useTheme } from '../../src/theme/ThemeProvider'
 import { radius, space, tap, type } from '../../src/theme/tokens'
 
@@ -332,7 +333,10 @@ export default function Profile() {
         contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.lg, paddingBottom: 150 }}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={[type.title, { color: theme.text }]}>Profile</Text>
+        <View style={styles.titleRow}>
+          <Text style={[type.title, { color: theme.text }]}>Profile</Text>
+          <BugButton />
+        </View>
 
         <View style={[styles.hero, { backgroundColor: theme.bgSunken }]}>
           <Text style={[type.bodyStrong, { color: theme.text }]}>Your food log stays on this phone</Text>
@@ -554,6 +558,7 @@ function Line({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   hero: { marginTop: space.lg, padding: space.lg, borderRadius: radius.xl },
   group: { borderRadius: radius.xl, overflow: 'hidden' },
   row: {

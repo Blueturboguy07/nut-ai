@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Icon } from '../Icon'
+import { BugButton } from '../../publik-report'
 import { useTheme } from '../../theme/ThemeProvider'
 import { MIN_TAP_TARGET, radius, space, type } from '../../theme/tokens'
 
@@ -46,9 +47,10 @@ export function OnboardingHeader({ step, total }: { step: number; total: number 
           <Icon name="chevron" size={19} color={theme.text} weight={2.2} />
         </View>
       </Pressable>
-      <View style={{ flex: 1, marginLeft: space.lg, marginRight: space.xs }}>
+      <View style={{ flex: 1, marginHorizontal: space.lg }}>
         <ProgressBar step={step} total={total} />
       </View>
+      <BugButton />
     </View>
   )
 }

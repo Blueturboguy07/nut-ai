@@ -23,6 +23,7 @@ import {
   kgToLb,
   useAnswers,
 } from '../../src/onboarding/store'
+import { BugButton, noteError } from '../../src/publik-report'
 import { useTheme } from '../../src/theme/ThemeProvider'
 import { APP_NAME } from '../../src/inference/publik-copy'
 import { radius, space, type } from '../../src/theme/tokens'
@@ -124,6 +125,7 @@ export default function PlanScreen() {
               {dateLine}
             </Text>
           ) : null}
+          <BugButton style={{ position: 'absolute', top: 0, right: 0 }} />
         </View>
 
         {derivedGoal === 'lose' && dateLine ? (
@@ -257,6 +259,7 @@ export default function PlanScreen() {
               },
               (e: unknown) => {
                 console.warn('set-up was not saved', e)
+                noteError(e)
                 Alert.alert('Your plan could not be saved. Please try again.')
               },
             )

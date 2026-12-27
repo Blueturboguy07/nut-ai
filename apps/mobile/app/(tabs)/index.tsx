@@ -27,6 +27,7 @@ import { markFirstScreenReady } from '../../src/components/LaunchScreen'
 import { StatusBarScrim } from '../../src/components/StatusBarScrim'
 import { SourcesLink } from '../../src/components/SourcesLink'
 import { APP_NAME } from '../../src/inference/publik-copy'
+import { BugButton } from '../../src/publik-report'
 import { radius, space, tap, tapIcon, type } from '../../src/theme/tokens'
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -114,6 +115,7 @@ export default function Home() {
     return (
       <View style={[styles.center, { backgroundColor: theme.bg }]}>
         <Text style={[type.body, { color: theme.textMuted }]}>Loading your day…</Text>
+        <BugButton floating />
       </View>
     )
   }
@@ -134,6 +136,7 @@ export default function Home() {
         {/* Header */}
         <View style={styles.header}>
           <Text style={[styles.wordmark, { color: theme.text }]}>{APP_NAME}</Text>
+          <BugButton />
         </View>
 
         {/* Day strip */}

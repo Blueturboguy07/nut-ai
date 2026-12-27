@@ -9,6 +9,7 @@ import { Icon } from '../../src/components/Icon'
 import { SourcesLink } from '../../src/components/SourcesLink'
 import { BMI_NOTE } from '../../src/health-sources'
 import { StatusBarScrim } from '../../src/components/StatusBarScrim'
+import { BugButton } from '../../src/publik-report'
 import { useTheme } from '../../src/theme/ThemeProvider'
 import { radius, space, tap, type } from '../../src/theme/tokens'
 
@@ -92,7 +93,10 @@ export default function Progress() {
         contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.lg, paddingBottom: 150 }}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={[type.title, { color: theme.text }]}>Progress</Text>
+        <View style={styles.titleRow}>
+          <Text style={[type.title, { color: theme.text }]}>Progress</Text>
+          <BugButton />
+        </View>
 
         {/* Streak credits logging INTENT, so our own failures never break it. */}
         <View style={styles.row}>
@@ -352,6 +356,7 @@ function BmiScale({ value }: { value: number }) {
 }
 
 const styles = StyleSheet.create({
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   row: { flexDirection: 'row', gap: space.md, marginTop: space.lg },
   tile: { flex: 1, padding: space.lg, borderRadius: radius.xl, alignItems: 'center' },
   tileNum: { fontSize: 26, fontWeight: '800', letterSpacing: -0.8, marginTop: space.xs },
