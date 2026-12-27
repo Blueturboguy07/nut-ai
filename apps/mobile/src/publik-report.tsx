@@ -2,7 +2,7 @@
 // "Report a Bug" for React Native 0.74 or later and Expo (publik). It needs react-native-safe-area-context.
 // Change only the part "Your app".
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
-import { DeviceEventEmitter, Dimensions, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Settings, Text, TextInput, View, useColorScheme, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native'
+import { DeviceEventEmitter, Dimensions, Image, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Settings, Text, TextInput, View, useColorScheme, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { PUBLIK_TEST_HOOKS } from './build-flags'
 import { loadCredential } from './inference/credentials'
@@ -75,10 +75,11 @@ export function openReport() {
   // On the iPhone a page that is asked for and not there yet is on its way, or <ReportPage /> tries again.
   if (now.open && (now.shown || (Platform.OS === 'ios' && now.place === last()))) return
   // A new turn makes a new Modal, with the text that is there now.
-  set({ open: true, shown: false, turns: [++turn], place: last(), error: '', details: details(), state: now.state === 'sending' ? 'sending' : '' })
+  set({ open: true, shown: false, turns: [++turn], place: last(), details: details(), state: now.state === 'sending' ? 'sending' : '' })
   installKey().then(k => set({ key: /^pk_[\w.-]+$/.test(k ?? '') ? k! : '' }), () => set({ key: '' }))
 }
-const closeReport = () => set({ open: false, shown: false })
+// The next opening shows no old sentence. But a report that fails while the page is closed says so then.
+const closeReport = () => set({ open: false, shown: false, error: '' })
 
 /** Sends the report. XMLHttpRequest, because the `fetch` of Expo 57 refuses a picture that is a file. */
 export const post = (r: Pick<Report, 'text' | 'email' | 'pictures' | 'details' | 'key'>, origin = 'https://publikhq.com') => new Promise<void>((done, fail) => {
@@ -101,6 +102,7 @@ export const post = (r: Pick<Report, 'text' | 'email' | 'pictures' | 'details' |
 })
 async function send() {
   if (now.state || now.text.trim().length < LEAST) return
+  Keyboard.dismiss() // the fields are off while it sends: a text that comes now would not go out, and then it is lost
   set({ state: 'sending', error: '' })
   try { await post(now, ORIGIN); set({ state: 'sent', text: '', pictures: [] }) } catch (e) { set({ state: '', error: `${(e as Error).message} Your text stays here.` }) }
 }
@@ -141,7 +143,7 @@ if (Platform.OS === 'ios') {
   const asked = () => { if (Settings.get('publikReport')) { Settings.set({ publikReport: false }); openReport() } }
   Settings.watchKeys('publikReport', asked); asked()
 } else if (Platform.OS === 'android') {
-  const asked = (url?: string | null) => { if (Date.now() - Number(/^publik-report:.*[?]at=(\d+)/.exec(url ?? '')?.[1] ?? 0) < 60_000) openReport() }
+  const asked = (url?: string | null) => { if (Math.abs(Date.now() - Number(/^publik-report:.*[?]at=(\d+)/.exec(url ?? '')?.[1] ?? NaN)) < 60_000) openReport() }
   DeviceEventEmitter.addListener('publikReport', openReport)
   Linking.addEventListener('url', e => asked(e.url)); Linking.getInitialURL().then(asked, () => { /* no address */ })
 }
@@ -185,7 +187,7 @@ function Page() {
   const label = { color: c.text, fontSize: 14, fontWeight: '600', marginTop: 20, marginBottom: 8 } as const
   const field = (name: string, more: TextInputProps) => <>
     <Text style={label}>{name}</Text>
-    <TextInput accessibilityLabel={name} placeholderTextColor={c.muted} {...more} style={[{ color: c.text, backgroundColor: c.soft, borderColor: c.line, borderWidth: 1, borderRadius: 12, padding: 14, fontSize: 16 }, more.style]} />
+    <TextInput editable={!state} accessibilityLabel={name} placeholderTextColor={c.muted} {...more} style={[{ color: c.text, backgroundColor: c.soft, borderColor: c.line, borderWidth: 1, borderRadius: 12, padding: 14, fontSize: 16 }, more.style]} />
   </>
   const button = (name: string, onPress: () => void, disabled = false) => <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
     style={{ height: 48, borderRadius: 24, backgroundColor: c.text, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.45 : 1 }}><Text style={{ color: c.back, fontSize: 16, fontWeight: '600' }}>{name}</Text></Pressable>
@@ -207,9 +209,9 @@ function Page() {
         <View style={{ flexDirection: 'row', gap: 12 }}>
           {pictures.map((p, i) => <View key={i}>
             <Image source={{ uri: p.uri }} accessible accessibilityLabel={`Screenshot ${i + 1}`} style={{ width: 72, height: 96, borderRadius: 10 }} />
-            {small(`Remove Screenshot ${i + 1}`, '×', () => set({ pictures: pictures.filter(q => q !== p) }), { position: 'absolute', right: -8, top: -8, width: 28, height: 28, borderRadius: 14, borderWidth: 1, borderColor: c.line, backgroundColor: c.back }, 18)}
+            {!state && small(`Remove Screenshot ${i + 1}`, '×', () => set({ pictures: pictures.filter(q => q !== p) }), { position: 'absolute', right: -8, top: -8, width: 28, height: 28, borderRadius: 14, borderWidth: 1, borderColor: c.line, backgroundColor: c.back }, 18)}
           </View>)}
-          {pictures.length < PICTURES && small('Add Screenshot', '+', () => { void addPictures() }, { width: 72, height: 96, borderRadius: 10, borderWidth: 1, borderStyle: 'dashed', borderColor: c.muted })}
+          {!state && pictures.length < PICTURES && small('Add Screenshot', '+', () => { void addPictures() }, { width: 72, height: 96, borderRadius: 10, borderWidth: 1, borderStyle: 'dashed', borderColor: c.muted })}
         </View>
       </>}
       {field('Email (optional)', { defaultValue: first.email, onChangeText: t => set({ email: t }), maxLength: 320, placeholder: 'We write to you when it is fixed', keyboardType: 'email-address', autoCapitalize: 'none', autoComplete: 'email', autoCorrect: false })}

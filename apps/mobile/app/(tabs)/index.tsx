@@ -497,7 +497,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: space.lg,
   },
-  wordmark: { fontSize: 30, fontWeight: '800', letterSpacing: -1.2 },
+  wordmark: { flexShrink: 1, fontSize: 30, fontWeight: '800', letterSpacing: -1.2 },
   strip: { flexDirection: 'row', paddingHorizontal: space.md, marginTop: space.lg },
   dayCol: { flex: 1, alignItems: 'center', paddingVertical: space.sm, borderRadius: radius.lg, gap: space.sm },
   dayCircle: {
