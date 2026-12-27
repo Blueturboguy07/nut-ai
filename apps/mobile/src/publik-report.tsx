@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 // "Report a Bug" for React Native 0.74 or later and Expo (publik). It needs react-native-safe-area-context.
 // Change only the part "Your app".
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { DeviceEventEmitter, Dimensions, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Settings, Text, TextInput, View, useColorScheme, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { PUBLIK_TEST_HOOKS } from './build-flags'
@@ -155,18 +155,20 @@ export function BugButton({ floating, style }: { floating?: boolean; style?: Sty
 
 /** Put it one time into the root of the app, before the gate and the navigator. And one time into each screen or Modal that lies over the others. */
 export function ReportPage() {
-  const { open, shown, turn, place } = useReport(), [me] = useState(() => ({})), here = open && place === me
+  const { open, shown, turn, place } = useReport(), [me] = useState(() => ({})), tries = useRef(0), here = open && place === me
   useLayoutEffect(() => {
     places.push(me); if (!now.place) set({ place: me })
     return () => { places.splice(places.indexOf(me), 1); if (now.place === me) set({ place: last(), shown: false }) }
   }, [me])
   // iOS shows nothing over a sheet of the system (a browser page) and does not try again: the page comes when that sheet is closed.
+  // A new try ends the one before it. On a slow phone that page can still be on its way, so the wait grows: 3, 6, 9 seconds.
   useEffect(() => {
-    if (Platform.OS !== 'ios' || !here || shown) return
-    const again = setTimeout(() => set({ turn: turn + 1, place: last() }), 3000)
+    if (Platform.OS !== 'ios' || !here || shown) { tries.current = 0; return }
+    tries.current = Math.min(tries.current + 1, 3)
+    const again = setTimeout(() => { if (!now.shown) set({ turn: turn + 1, place: last() }) }, tries.current * 3000)
     return () => clearTimeout(again)
   }, [here, shown, turn])
-  return <Modal key={turn} visible={here} animationType="slide" statusBarTranslucent {...{ navigationBarTranslucent: true }} supportedOrientations={['portrait', 'landscape']} onShow={() => set({ shown: true })} onRequestClose={closeReport}>
+  return <Modal key={turn} visible={here} animationType="slide" statusBarTranslucent {...{ navigationBarTranslucent: true }} supportedOrientations={['portrait', 'landscape']} onShow={() => { if (now.turn === turn) set({ shown: true }) }} onRequestClose={closeReport}>
     <SafeAreaProvider><Page /></SafeAreaProvider>
   </Modal>
 }
