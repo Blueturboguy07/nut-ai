@@ -175,6 +175,8 @@ export function ReportPage() {
 
 function Page() {
   const { text, email, pictures, details, key, state, error } = useReport(), c = useColors(), edge = useSafeAreaInsets(), sent = state === 'sent', off = text.trim().length < LEAST || !!state
+  // The fields hold their text themselves (`defaultValue`, not `value`). With `value` it goes to the app and back, and letters of a fast typist can get lost.
+  const [first] = useState({ text, email })
   const label = { color: c.text, fontSize: 14, fontWeight: '600', marginTop: 20, marginBottom: 8 } as const
   const field = (name: string, more: TextInputProps) => <>
     <Text style={label}>{name}</Text>
@@ -194,7 +196,7 @@ function Page() {
       <Text accessibilityRole="header" style={{ color: c.text, fontSize: 26, fontWeight: '600' }}>Report sent</Text>
       <Text style={{ color: c.text, fontSize: 16, lineHeight: 23, textAlign: 'center' }}>Thank you. It is now with the people who build {APP_NAME}.</Text>
     </View> : <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
-      {field('What went wrong?', { value: text, onChangeText: t => set({ text: t, error: '' }), maxLength: MOST, multiline: true, placeholder: 'What did you do? What happened? What did you expect?', style: { height: 148, textAlignVertical: 'top', lineHeight: 23 } })}
+      {field('What went wrong?', { defaultValue: first.text, onChangeText: t => set({ text: t, error: '' }), maxLength: MOST, multiline: true, placeholder: 'What did you do? What happened? What did you expect?', style: { height: 148, textAlignVertical: 'top', lineHeight: 23 } })}
       {canPick && <>
         <Text style={label}>Screenshots (optional)</Text>
         <View style={{ flexDirection: 'row', gap: 12 }}>
@@ -205,7 +207,7 @@ function Page() {
           {pictures.length < PICTURES && small('Add Screenshot', '+', () => { void addPictures() }, { width: 72, height: 96, borderRadius: 10, borderWidth: 1, borderStyle: 'dashed', borderColor: c.muted })}
         </View>
       </>}
-      {field('Email (optional)', { value: email, onChangeText: t => set({ email: t }), maxLength: 320, placeholder: 'We write to you when it is fixed', keyboardType: 'email-address', autoCapitalize: 'none', autoComplete: 'email', autoCorrect: false })}
+      {field('Email (optional)', { defaultValue: first.email, onChangeText: t => set({ email: t }), maxLength: 320, placeholder: 'We write to you when it is fixed', keyboardType: 'email-address', autoCapitalize: 'none', autoComplete: 'email', autoCorrect: false })}
       {/* Android gives the focus to a text that can be selected, and then the page opens at its end on a small phone. */}
       <Text selectable={Platform.OS === 'ios'} style={{ color: c.muted, fontSize: 12, lineHeight: 17, marginTop: 20 }}>{`Also sent:\n${details}${key ? '\n\nYour publik sign-in goes with it, so that we can answer to your account.' : ''}`}</Text>
     </ScrollView>}
