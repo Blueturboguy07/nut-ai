@@ -6,6 +6,7 @@ import type { BackupPayload } from '../../src/data/backup-core'
 import { describeBackup } from '../../src/data/backup-core'
 import { finishRestore, importBackup, pickBackupFile } from '../../src/data/backup'
 import { Icon } from '../../src/components/Icon'
+import { BugButton } from '../../src/publik-report'
 import { useTheme } from '../../src/theme/ThemeProvider'
 import { APP_NAME } from '../../src/inference/publik-copy'
 import { MIN_TAP_TARGET, radius, space, tap, type } from '../../src/theme/tokens'
@@ -77,7 +78,10 @@ export default function RestoreScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: theme.bg, paddingTop: insets.top + space.xl }]}>
-      <Text style={[type.title, { color: theme.text, fontSize: 30 }]}>Restore from a backup</Text>
+      <View style={{ flexDirection: 'row', gap: space.md }}>
+        <Text style={[type.title, { color: theme.text, fontSize: 30, flex: 1 }]}>Restore from a backup</Text>
+        <BugButton />
+      </View>
       <Text style={[type.body, { color: theme.textMuted, marginTop: space.sm, lineHeight: 22 }]}>
         Pick a {APP_NAME} export file — everything comes back exactly as it was: meals, weights,
         goals, settings.

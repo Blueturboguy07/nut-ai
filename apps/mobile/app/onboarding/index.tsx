@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Svg, { Circle } from 'react-native-svg'
 import { PUBLIK_GATE_MODE } from '../../src/build-flags'
+import { BugButton } from '../../src/publik-report'
 import { useTheme } from '../../src/theme/ThemeProvider'
 import { radius, space, tap, type } from '../../src/theme/tokens'
 
@@ -85,6 +86,7 @@ export default function Welcome() {
           </Text>
         </Pressable>
       </View>
+      <BugButton floating />
     </View>
   )
 }

@@ -73,7 +73,7 @@ const config: ExpoConfig = {
   slug: SLUG,
   // The publik module's APP_VERSION (src/inference/publik-core.ts) says the
   // same; a test checks it.
-  version: '0.1.12',
+  version: '0.1.13',
   // The mark: a white peanut silhouette inside four scan-frame corners on
   // near-black. Source of truth is assets/icon.svg; the PNGs are rendered
   // from it (rsvg-convert), never hand-edited.
@@ -230,6 +230,8 @@ const config: ExpoConfig = {
     './plugins/withPublikTokenCheck',
     // The launch screen in the app's colours, not white (blind test round 2, N9).
     './plugins/withLaunchScreen',
+    // "Report a Bug" in the menu of the app's icon (src/publik-report.tsx).
+    './plugins/publik-report-plugin/index.js',
   ],
 
   experiments: { typedRoutes: true },

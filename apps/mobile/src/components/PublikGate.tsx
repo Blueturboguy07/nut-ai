@@ -8,6 +8,7 @@ import { birthYearOnFile, putSetting, setting } from '../data/repo'
 import { closePublikLink, onPublikSignOut, openPublikLink, runPublikGate, setPublikPlanAllowedCheck } from '../inference/publik'
 import type { Choice, GateAction, GateScreen, GateUI } from '../inference/publik-core'
 import { isAdult } from '../onboarding/adult'
+import { BugButton, noteError } from '../publik-report'
 import { useTheme } from '../theme/ThemeProvider'
 import { markFirstScreenReady } from './LaunchScreen'
 import { StatusBarScrim } from './StatusBarScrim'
@@ -144,6 +145,9 @@ export function GateView({ shown, onClose }: { shown: Shown | null; onClose?: ()
   const theme = useTheme()
   const insets = useSafeAreaInsets()
   const s = shown?.screen
+  // "publik is not reachable", with its reason: a report from here says why the sign-in does not work.
+  const fault = s?.id === 'unreachable' ? s.body : ''
+  useEffect(() => noteError(fault), [fault])
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
@@ -160,7 +164,9 @@ export function GateView({ shown, onClose }: { shown: Shown | null; onClose?: ()
       {shown && s ? (
         <>
           <ScrollView
-            contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: insets.top + space.xxxl, paddingBottom: space.xl }}
+            // The band above holds the bug button and "Not now": text scrolled up does not run under them.
+            style={{ marginTop: insets.top + space.xxxl }}
+            contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xl }}
             showsVerticalScrollIndicator={false}
           >
             <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>
@@ -219,6 +225,8 @@ export function GateView({ shown, onClose }: { shown: Shown | null; onClose?: ()
           <ActivityIndicator color={theme.textMuted} />
         </View>
       )}
+      {/* Directly left of "Not now", when that is there. */}
+      <BugButton floating style={onClose ? { right: space.lg + 68 } : undefined} />
     </View>
   )
 }

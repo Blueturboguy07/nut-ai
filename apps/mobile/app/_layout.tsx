@@ -12,6 +12,7 @@ import { openNutritionDb } from '../src/db/expo-adapter'
 import { aiConsentCopy, setAiConsentPrompter } from '../src/inference/ai-consent'
 import { ensurePublikWallet, publikAiProviders, setPublikSelfTestExtra } from '../src/inference/publik'
 import { APP_NAME } from '../src/inference/publik-copy'
+import { BugButton, notePage, noteError, ReportPage } from '../src/publik-report'
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider'
 
 import { ONBOARDING_DONE_KEY } from '../src/onboarding/done-key'
@@ -87,6 +88,10 @@ function Root() {
   const theme = useTheme()
   useOnboardingGate()
 
+  // The names of the pages for "Report a Bug": the names of the routes, nothing that the person typed.
+  const page = useSegments().filter((s) => !s.startsWith('(')).join('/') || 'home'
+  useEffect(() => notePage(page), [page])
+
   // A reinstall keeps the publik key (Keychain) but not the app's storage:
   // keep the sign-in, and read the plan again, so every screen shows one
   // truth (blind test round 1, B11). Nothing happens when a wallet is stored.
@@ -97,7 +102,11 @@ function Root() {
   return (
     <>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.bg } }}>
+      <Stack
+        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.bg } }}
+        // "Report a Bug" from the menu of the app's icon opens over a modal screen too.
+        screenLayout={({ children }) => <>{children}<ReportPage /></>}
+      >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="onboarding" />
         {/* Full-screen flows are native modals: swipe-to-dismiss on iOS. */}
@@ -126,7 +135,8 @@ export class RootErrorBoundary extends Component<{ children: ReactNode }, { erro
     return { error }
   }
 
-  componentDidCatch() {
+  componentDidCatch(error: Error) {
+    noteError(error)
     // Ensure the native splash does not hide the fallback screen when startup throws early.
     void SplashScreen?.hideAsync?.().catch(() => undefined)
   }
@@ -146,6 +156,7 @@ export class RootErrorBoundary extends Component<{ children: ReactNode }, { erro
             {this.state.error.message || String(this.state.error)}
           </Text>
         </View>
+        <BugButton floating />
       </ScrollView>
     )
   }
@@ -156,6 +167,8 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <ThemeProvider>
+          {/* "Report a Bug" is next to the gate and the fallback screen, not inside them: it opens from both. */}
+          <ReportPage />
           <RootErrorBoundary>
             <PublikGate>
               <Root />
