@@ -1,9 +1,10 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 // "Report a Bug" for React Native 0.74 or later and Expo (publik). It needs react-native-safe-area-context.
 // Change only the part "Your app".
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
-import { DeviceEventEmitter, Dimensions, Image, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Settings, Text, TextInput, View, useColorScheme, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { BackHandler, DeviceEventEmitter, Dimensions, Image, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Settings, Text, TextInput, View, useColorScheme, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
+import Storage from 'expo-sqlite/kv-store'
 import { PUBLIK_TEST_HOOKS } from './build-flags'
 import { loadCredential } from './inference/credentials'
 import { publikBuildConfig } from './inference/publik'
@@ -19,6 +20,10 @@ const useDark = () => useColorScheme() === 'dark'
 const COLORS = { light: [lightTheme.bg, lightTheme.text], dark: [darkTheme.bg, darkTheme.text] }
 /** A CI test build sends to its own test server. Every other build sends to publikhq.com. */
 const ORIGIN = PUBLIK_TEST_HOOKS ? originOf(publikBuildConfig().baseUrl) : undefined
+/** The app's own settings store, for "the step was seen". */
+const seenStore = Storage
+/** The title and the height of the buttons of the step, as on the pages of the set-up. */
+const STEP_LOOK = { title: { fontSize: 32, lineHeight: 40, fontWeight: '800', letterSpacing: -1 } as const, button: 60 }
 // ------------------
 
 const TITLE = 'Report a Bug', LEAST = 10, MOST = 4000, PICTURES = 3, UNREACHABLE = 'publik is not reachable. Check your connection.'
@@ -204,8 +209,9 @@ function Page() {
     {sent ? <View accessibilityLiveRegion="polite" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 8 }}>
       <Text accessibilityRole="header" style={{ color: c.text, fontSize: 26, fontWeight: '600' }}>Report sent</Text>
       <Text style={{ color: c.text, fontSize: 16, lineHeight: 23, textAlign: 'center' }}>Thank you. It is now with the people who build {APP_NAME}.</Text>
+      {!!email.trim() && <Text style={{ color: c.text, fontSize: 16, lineHeight: 23, textAlign: 'center' }}>We will respond to you within 24 hours.</Text>}
     </View> : <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
-      {field('What went wrong?', { defaultValue: first.text, onChangeText: t => set({ text: t, error: '' }), maxLength: MOST, multiline: true, placeholder: 'What did you do? What happened? What did you expect?', style: { height: 148, textAlignVertical: 'top', lineHeight: 23 } })}
+      {field('What went wrong, or what is your idea?', { defaultValue: first.text, onChangeText: t => set({ text: t, error: '' }), maxLength: MOST, multiline: true, placeholder: 'What did you do? What happened? What do you want to see?', style: { height: 148, textAlignVertical: 'top', lineHeight: 23 } })}
       {canPick && <>
         <Text style={label}>Screenshots (optional)</Text>
         <View style={{ flexDirection: 'row', gap: 12 }}>
@@ -216,7 +222,7 @@ function Page() {
           {!state && pictures.length < PICTURES && small('Add Screenshot', '+', () => { void addPictures() }, { width: 72, height: 96, borderRadius: 10, borderWidth: 1, borderStyle: 'dashed', borderColor: c.muted })}
         </View>
       </>}
-      {field('Email (optional)', { defaultValue: first.email, onChangeText: t => set({ email: t }), maxLength: 320, placeholder: 'We write to you when it is fixed', keyboardType: 'email-address', autoCapitalize: 'none', autoComplete: 'email', autoCorrect: false })}
+      {field('Email (optional)', { defaultValue: first.email, onChangeText: t => set({ email: t }), maxLength: 320, placeholder: 'We will respond to you within 24 hours', keyboardType: 'email-address', autoCapitalize: 'none', autoComplete: 'email', autoCorrect: false })}
       {/* Android gives the focus to a text that can be selected, and then the page opens at its end on a small phone. */}
       <Text selectable={Platform.OS === 'ios'} style={{ color: c.muted, fontSize: 12, lineHeight: 17, marginTop: 20 }}>{`Also sent:\n${details}${key ? '\n\nYour publik sign-in goes with it, so that we can answer to your account.' : ''}`}</Text>
     </ScrollView>}
@@ -225,4 +231,72 @@ function Page() {
       {sent ? button('Done', closeReport) : button(state === 'sending' ? 'Sending...' : 'Send Report', () => { void send() }, off)}
     </View>
   </KeyboardAvoidingView>
+}
+
+// ---- The step "Found a bug? Have an idea?". One time for each install. ----
+const STEP_KEY = 'publik-feedback-step'
+let stepSeen = false
+export async function feedbackStepSeen() {
+  if (stepSeen) return true
+  try { return (await seenStore?.getItem(STEP_KEY)) === '1' } catch { return false }
+}
+export function markFeedbackStepSeen() {
+  stepSeen = true
+  try { void Promise.resolve(seenStore?.setItem(STEP_KEY, '1')).catch(() => { /* one time for this start */ }) } catch { /* the same */ }
+}
+
+/** For a main page: `quiet` = this page is in front and nothing else runs or lies over it. Gives [show it, close it]. */
+export function useFeedbackStep(quiet: boolean): [boolean, () => void] {
+  const [show, setShow] = useState(false), { open } = useReport()
+  useEffect(() => {
+    if (!quiet || open || show) return
+    let alive = true
+    const wait = setTimeout(() => { void feedbackStepSeen().then(seen => { if (alive && !seen) setShow(true) }) }, 600)
+    return () => { alive = false; clearTimeout(wait) }
+  }, [quiet, open, show])
+  return [show, () => { markFeedbackStepSeen(); setShow(false) }]
+}
+
+/** The step as a full page: the last of the app's first pages. `onClose(true)` = the person wants to write: call `openReport()`. */
+export function FeedbackStep({ onClose, ok = 'Got It' }: { onClose: (send: boolean) => void; ok?: string }) {
+  const c = useColors(), edge = useSafeAreaInsets(), close = (send: boolean) => { markFeedbackStepSeen(); onClose(send) }
+  // The back key of Android. In a Modal the Modal gets it, not this.
+  useEffect(() => {
+    const back = BackHandler.addEventListener('hardwareBackPress', () => { close(false); return true })
+    return () => back.remove()
+  })
+  const words = { color: c.text, fontSize: 16, lineHeight: 23, textAlign: 'center' } as const
+  const button = (name: string, main: boolean) => <Pressable accessibilityRole="button" onPress={() => close(!main)}
+    style={({ pressed }) => ({ minHeight: STEP_LOOK.button, borderRadius: STEP_LOOK.button / 2, borderWidth: 1, borderColor: main ? c.text : c.line, backgroundColor: main ? c.text : c.back, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}>
+    <Text style={{ color: main ? c.back : c.text, fontSize: 17, fontWeight: '600' }}>{name}</Text>
+  </Pressable>
+  return <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: c.back, paddingTop: edge.top, paddingLeft: edge.left, paddingRight: edge.right }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16 }}>
+      <View accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={{ width: 56, height: 56, borderRadius: 28, borderWidth: 1, borderColor: c.line, backgroundColor: c.back, alignItems: 'center', justifyContent: 'center' }}>
+        <Image source={{ uri: BUG }} tintColor={c.text} style={{ width: 30, height: 30 }} />
+      </View>
+      <Text accessibilityRole="header" style={[{ color: c.text, textAlign: 'center' }, STEP_LOOK.title]}>Found a bug? Have an idea?</Text>
+      <Text style={words}>Press this button at the top right at any time. Tell us what is broken, what you miss, or what you think of {APP_NAME}.</Text>
+      <Text style={[words, { fontWeight: '700' }]}>Leave your email, and we will respond to you within 24 hours.</Text>
+    </ScrollView>
+    <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: Math.max(16, edge.bottom), gap: 10 }}>
+      {button('Send Feedback', false)}
+      {button(ok, true)}
+    </View>
+  </View>
+}
+
+/** For people who have the app already: put it on the first main page after the sign-in. */
+export function FeedbackStepOnce({ quiet }: { quiet: boolean }) {
+  const [show, close] = useFeedbackStep(quiet), wants = useRef(false)
+  const write = () => { if (wants.current) { wants.current = false; openReport() } }
+  const done = (send: boolean) => { wants.current = send; close(); if (Platform.OS !== 'ios') write() }
+  // On the iPhone the report page comes when this Modal is gone (`onDismiss`): two cannot move at one time.
+  return <Modal visible={show} animationType="fade" statusBarTranslucent {...{ navigationBarTranslucent: true }} supportedOrientations={['portrait', 'landscape']} onRequestClose={() => done(false)} onDismiss={write}>
+    <SafeAreaProvider>
+      <FeedbackStep onClose={done} />
+      {/* "Report a Bug" from the menu of the app's icon opens over the step too. */}
+      {show && <ReportPage />}
+    </SafeAreaProvider>
+  </Modal>
 }

@@ -22,6 +22,7 @@ function load(OS = 'android', has: Record<string, unknown> = {}) {
     },
     './build-flags': { PUBLIK_TEST_HOOKS: false }, './inference/credentials': { loadCredential: async () => null }, './inference/publik': {},
     './inference/publik-copy': { APP_NAME: 'publik Nut AI' },
+    'expo-sqlite/kv-store': { getItem: async () => null, setItem: async () => undefined },
     './inference/publik-core': { APP_SLUG, APP_VERSION }, './theme/tokens': { lightTheme: {}, darkTheme: {} }, ...has,
   }
   const out: Record<string, any> = {}
@@ -113,4 +114,20 @@ test('the menu of the app icon has "Report a Bug"', () => {
   expect(readFileSync(join(main, 'res/xml/shortcuts.xml'), 'utf8')).toContain('android:targetClass="com.nutai.app.ReportShortcut"')
   expect(readFileSync(join(main, 'res/values/publik_report.xml'), 'utf8')).toContain('Report a Bug')
   expect(readFileSync(join(main, 'java/com/nutai/app/ReportShortcut.kt'), 'utf8')).toMatch(/^package com\.nutai\.app\n/)
+})
+
+// The step "Found a bug? Have an idea?": one time for each install (STEP.md).
+test('the set-up ends with the step, and Home shows it one time to people who update', async () => {
+  const kept = new Map<string, string>()
+  const store = { getItem: async (k: string) => kept.get(k) ?? null, setItem: async (k: string, v: string) => { kept.set(k, v) } }
+  const first = load('android', { 'expo-sqlite/kv-store': store })
+  expect(await first.feedbackStepSeen()).toBe(false)
+  first.markFeedbackStepSeen()
+  expect(kept.get('publik-feedback-step')).toBe('1')
+  expect(await load('android', { 'expo-sqlite/kv-store': store }).feedbackStepSeen()).toBe(true)
+
+  const file = (p: string) => readFileSync(join(mobile, p), 'utf8')
+  expect(file('app/onboarding/plan.tsx')).toContain("(await feedbackStepSeen()) ? '/(tabs)' : '/onboarding/feedback'")
+  expect(file('app/onboarding/feedback.tsx')).toContain('<FeedbackStep')
+  expect(file('app/(tabs)/index.tsx')).toContain('<FeedbackStepOnce quiet={inFront} />')
 })

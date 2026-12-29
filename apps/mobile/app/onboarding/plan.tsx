@@ -23,7 +23,7 @@ import {
   kgToLb,
   useAnswers,
 } from '../../src/onboarding/store'
-import { BugButton, noteError } from '../../src/publik-report'
+import { BugButton, feedbackStepSeen, noteError } from '../../src/publik-report'
 import { useTheme } from '../../src/theme/ThemeProvider'
 import { APP_NAME } from '../../src/inference/publik-copy'
 import { radius, space, type } from '../../src/theme/tokens'
@@ -254,8 +254,8 @@ export default function PlanScreen() {
             // is worse than no plan: they would arrive at a Today screen whose
             // targets contradict the screen they just approved.
             void persistOnboarding(a, plan.target, plan.macros).then(
-              () => {
-                router.replace('/(tabs)' as never)
+              async () => {
+                router.replace(((await feedbackStepSeen()) ? '/(tabs)' : '/onboarding/feedback') as never)
               },
               (e: unknown) => {
                 console.warn('set-up was not saved', e)
