@@ -245,13 +245,18 @@ export function markFeedbackStepSeen() {
   try { void Promise.resolve(seenStore?.setItem(STEP_KEY, '1')).catch(() => { /* one time for this start */ }) } catch { /* the same */ }
 }
 
+let held = false
+/** Call it when a menu or a picker opens over the main page and `quiet` does not say so: the step waits until `quiet` was false and is true again. iOS shows no second Modal, and one that it never showed takes every tap. */
+export const holdFeedbackStep = () => { held = true }
+
 /** For a main page: `quiet` = this page is in front and nothing else runs or lies over it. Gives [show it, close it]. */
 export function useFeedbackStep(quiet: boolean): [boolean, () => void] {
   const [show, setShow] = useState(false), { open } = useReport()
   useEffect(() => {
+    if (!quiet) held = false
     if (!quiet || open || show) return
     let alive = true
-    const wait = setTimeout(() => { void feedbackStepSeen().then(seen => { if (alive && !seen) setShow(true) }) }, 600)
+    const wait = setTimeout(() => { void feedbackStepSeen().then(seen => { if (alive && !seen && !held) setShow(true) }) }, 600)
     return () => { alive = false; clearTimeout(wait) }
   }, [quiet, open, show])
   return [show, () => { markFeedbackStepSeen(); setShow(false) }]
