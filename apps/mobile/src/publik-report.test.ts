@@ -120,11 +120,11 @@ test('the menu of the app icon has "Report a Bug"', () => {
 test('the set-up ends with the step, and Home shows it one time to people who update', async () => {
   const kept = new Map<string, string>()
   const store = { getItem: async (k: string) => kept.get(k) ?? null, setItem: async (k: string, v: string) => { kept.set(k, v) } }
-  const first = load('android', { 'expo-sqlite/kv-store': store })
+  const first = load('android', { 'expo-sqlite/kv-store': { default: store } })
   expect(await first.feedbackStepSeen()).toBe(false)
   first.markFeedbackStepSeen()
   expect(kept.get('publik-feedback-step')).toBe('1')
-  expect(await load('android', { 'expo-sqlite/kv-store': store }).feedbackStepSeen()).toBe(true)
+  expect(await load('android', { 'expo-sqlite/kv-store': { default: store } }).feedbackStepSeen()).toBe(true)
 
   const file = (p: string) => readFileSync(join(mobile, p), 'utf8')
   expect(file('app/onboarding/plan.tsx')).toContain("(await feedbackStepSeen()) ? '/(tabs)' : '/onboarding/feedback'")

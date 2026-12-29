@@ -9,7 +9,7 @@ import { dropPhone, failNextOpen, failNextStatement, newPhone, withFile } from '
  * Not covered: that React Native draws the button and the alert on a device.
  */
 
-const screen = vi.hoisted(() => ({ replace: vi.fn(), alert: vi.fn() }))
+const screen = vi.hoisted(() => ({ replace: vi.fn(), alert: vi.fn(), stepSeen: true }))
 
 vi.mock('expo-sqlite', () => import('../db/fake-phone.fixture'))
 vi.mock('expo-sqlite/kv-store', async () => ({ default: (await import('../db/fake-phone.fixture')).kvStore }))
@@ -32,7 +32,7 @@ vi.mock('expo-router', () => ({ router: { replace: screen.replace } }))
 vi.mock('../components/Icon', () => ({ Icon: () => null }))
 vi.mock('../components/onboarding/Charts', () => ({ ProgressChart: () => null }))
 vi.mock('../components/StatusBarScrim', () => ({ StatusBarScrim: () => null }))
-vi.mock('../publik-report', () => ({ BugButton: () => null, noteError: () => undefined }))
+vi.mock('../publik-report', () => ({ BugButton: () => null, noteError: () => undefined, feedbackStepSeen: async () => screen.stepSeen }))
 vi.mock('../theme/ThemeProvider', () => ({ useTheme: () => new Proxy({}, { get: () => '#000' }) }))
 vi.mock('../inference/publik-copy', () => ({ APP_NAME: 'Nut AI' }))
 vi.mock('../inference/credentials', () => ({ clearCredential: async () => undefined }))
@@ -77,11 +77,20 @@ beforeEach(() => {
   newPhone()
   screen.replace.mockClear()
   screen.alert.mockClear()
+  screen.stepSeen = true
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 })
 afterEach(() => {
   vi.restoreAllMocks()
   dropPhone()
+})
+
+it('a new install: the step about bug reports comes after the plan, before Home', async () => {
+  screen.stepSeen = false
+  const { press } = await openPlanScreen()
+  press()
+  await settled()
+  expect(screen.replace).toHaveBeenCalledWith('/onboarding/feedback')
 })
 
 async function failsThenSucceeds(breakTheSave: () => void) {
