@@ -62,6 +62,7 @@ export default function DesiredWeightScreen() {
 
       <View style={{ marginTop: space.lg, marginHorizontal: -space.lg }}>
         <RulerPicker
+          key={a.units}
           width={width}
           min={min}
           max={max}

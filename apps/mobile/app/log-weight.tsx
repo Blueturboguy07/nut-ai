@@ -95,6 +95,7 @@ export default function LogWeight() {
 
           <View style={{ marginTop: space.lg }}>
             <RulerPicker
+              key={units}
               width={width}
               min={min}
               max={max}

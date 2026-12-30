@@ -2,6 +2,7 @@ import * as Haptics from 'expo-haptics'
 import Svg, { Defs, Pattern, Rect } from 'react-native-svg'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,7 +14,7 @@ import {
 } from 'react-native'
 import { Icon, type IconName } from '../Icon'
 import { useTheme } from '../../theme/ThemeProvider'
-import { MIN_TAP_TARGET, radius, space, type } from '../../theme/tokens'
+import { MIN_TAP_TARGET, radius, space, tap, type } from '../../theme/tokens'
 
 /**
  * The three input controls the onboarding flow needs: a selectable option
@@ -146,7 +147,9 @@ const PX_PER_UNIT = 12
  *
  * The one exception is a genuinely EXTERNAL change, such as typing a number or
  * switching units. `lastEmitted` distinguishes "this value came from my own
- * scroll" (ignore) from "something else set this" (scroll to it).
+ * scroll" (ignore) from "something else set this" (scroll to it). The scroll
+ * event of that scrollTo is no choice of the person: it changes no value.
+ * Give the ruler `key={units}`: with other limits it is another ruler.
  */
 export function RulerPicker({
   min,
@@ -166,6 +169,8 @@ export function RulerPicker({
   const theme = useTheme()
   const scrollRef = useRef<ScrollView>(null)
   const lastEmitted = useRef<number | null>(null)
+  /** The value of the last scrollTo, until its scroll event comes. */
+  const given = useRef<number | null>(null)
   const lastHaptic = useRef(Math.round(value))
   const didInit = useRef(false)
 
@@ -178,6 +183,7 @@ export function RulerPicker({
   const onLayout = useCallback(() => {
     if (didInit.current) return
     didInit.current = true
+    given.current = value
     scrollRef.current?.scrollTo({ x: offsetFor(value), animated: false })
   }, [offsetFor, value])
 
@@ -185,6 +191,7 @@ export function RulerPicker({
   useEffect(() => {
     if (!didInit.current) return
     if (lastEmitted.current != null && Math.abs(lastEmitted.current - value) < step / 2) return
+    given.current = value
     scrollRef.current?.scrollTo({ x: offsetFor(value), animated: false })
   }, [value, offsetFor, step])
 
@@ -194,6 +201,14 @@ export function RulerPicker({
       const raw = min + x / PX_PER_UNIT
       const snapped = Math.round(raw / step) * step
       const next = Math.min(max, Math.max(min, Number(snapped.toFixed(2))))
+      // The ruler went to a value that it was given. onChange would round the stored
+      // weight, and 154.4 lbs came back as 154.3 after a look at kg.
+      const own = given.current
+      given.current = null
+      if (own != null && Math.abs(own - next) < step / 2) {
+        lastEmitted.current = next
+        return
+      }
       if (lastEmitted.current != null && Math.abs(lastEmitted.current - next) < step / 2) return
       lastEmitted.current = next
       onChange(next)
@@ -266,8 +281,10 @@ export function RulerPicker({
  * The big read-out above a picker, tappable to type an exact value.
  *
  * Scrolling to 187.3 lbs on a ruler is genuinely tedious when you already know
- * the number off a scale. Tapping the value swaps in a numeric field; committing
- * clamps to range and scrolls the ruler to match, so the two never disagree.
+ * the number off a scale. Tapping the value swaps in a numeric field; each digit
+ * counts at once, clamped to the range, and the ruler scrolls to match. A press
+ * on Save or Continue does not close the keyboard first, so a number that counted
+ * only then was lost.
  */
 export function EditableValue({
   value,
@@ -287,16 +304,25 @@ export function EditableValue({
   const theme = useTheme()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
+  // For an empty field: the value before the typing. null: it was in other units.
+  const before = useRef<number | null>(null)
 
-  const commit = () => {
-    const parsed = Number.parseFloat(draft.replace(',', '.'))
-    if (Number.isFinite(parsed)) {
-      // Clamp rather than reject. Someone typing 900 lbs has made a typo, and
-      // silently discarding their input teaches them the field is broken.
-      onCommit(Math.min(max, Math.max(min, parsed)))
-    }
-    setEditing(false)
+  const commit = (text: string) => {
+    const parsed = Number.parseFloat(text.replace(',', '.'))
+    // Clamp rather than reject. Someone typing 900 lbs has made a typo, and
+    // silently discarding their input teaches them the field is broken.
+    if (Number.isFinite(parsed)) onCommit(Math.min(max, Math.max(min, parsed)))
+    else if (before.current != null) onCommit(before.current)
   }
+  // Other units while the field is open: a typed number stays, in the new units. A number that stood there is converted.
+  const typed = useRef(false)
+  useEffect(() => {
+    if (!editing) return
+    before.current = typed.current ? null : value
+    if (typed.current) commit(draft)
+    else setDraft(value.toFixed(1))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unit])
 
   return (
     <View style={{ alignItems: 'center' }}>
@@ -310,9 +336,13 @@ export function EditableValue({
             keyboardType="decimal-pad"
             returnKeyType="done"
             value={draft}
-            onChangeText={setDraft}
-            onSubmitEditing={commit}
-            onBlur={commit}
+            onChangeText={(text) => {
+              typed.current = true
+              setDraft(text)
+              commit(text)
+            }}
+            onSubmitEditing={() => setEditing(false)}
+            onBlur={() => setEditing(false)}
             accessibilityLabel={`${label ?? 'Value'} in ${unit}`}
             style={[
               styles.editInput,
@@ -328,6 +358,8 @@ export function EditableValue({
           hitSlop={space.md}
           onPress={() => {
             void Haptics.selectionAsync()
+            before.current = value
+            typed.current = false
             setDraft(value.toFixed(1))
             setEditing(true)
           }}
@@ -342,11 +374,16 @@ export function EditableValue({
         </Pressable>
       )}
 
-      {!editing ? (
+      {editing ? (
+        // The number keys of an iPhone have no return key, and they cover Save and Continue.
+        <Pressable accessibilityRole="button" onPress={() => Keyboard.dismiss()} style={tap}>
+          <Text style={[type.bodyStrong, { color: theme.text }]}>Done</Text>
+        </Pressable>
+      ) : (
         <Text style={[type.caption, { color: theme.textFaint, marginTop: space.xs }]}>
           Tap to type
         </Text>
-      ) : null}
+      )}
     </View>
   )
 }
