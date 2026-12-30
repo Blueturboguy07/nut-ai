@@ -166,11 +166,11 @@ export async function putSetting(key: string, value: string): Promise<void> {
   await h.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?,?)', [key, value])
 }
 
-/** Pounds or kilograms, as the person chose in the set-up, on Profile or on Log weight. */
-export async function unitSystem(): Promise<UnitSystem> {
+/** Pounds or kilograms, as the person chose in the set-up, on Profile or on Log weight. `before`: the answer while the set-up is not finished. */
+export async function unitSystem(before: UnitSystem = 'imperial'): Promise<UnitSystem> {
   const h = await db()
   const row = await h.get<{ units: string }>('SELECT units FROM user_profile WHERE id = 1')
-  return row?.units === 'metric' ? 'metric' : 'imperial'
+  return row ? (row.units === 'metric' ? 'metric' : 'imperial') : before
 }
 
 /** Only the words change: every stored weight stays in kg. */

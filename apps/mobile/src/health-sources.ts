@@ -73,6 +73,8 @@ export interface HealthTopic {
   title: string
   /** What the app does or says, in plain words, with the numbers it uses. */
   statement: string
+  /** The same for a person who chose kg. Only where the statement names a body weight in lb. */
+  metric?: string
   sources: readonly SourceId[]
 }
 
@@ -239,6 +241,8 @@ export const HEALTH_TOPICS: readonly HealthTopic[] = [
     title: 'Daily calorie target',
     statement:
       'Your daily target = calories at rest × activity factor, minus (to lose) or plus (to gain) the calories of your chosen pace. Nut AI counts 1 lb of body weight as 3,500 kcal, so 500 kcal a day is about 1 lb a week. This rule is a simplification: real weight change is usually slower over time.',
+    metric:
+      'Your daily target = calories at rest × activity factor, minus (to lose) or plus (to gain) the calories of your chosen pace. Nut AI counts 1 kg of body weight as about 7,700 kcal (3,500 kcal for 1 lb), so 500 kcal a day is about 0.45 kg a week. This rule is a simplification: real weight change is usually slower over time.',
     sources: ['wishnofsky-1958', 'hall-2008', 'medlineplus-500-kcal'],
   },
   {
@@ -246,6 +250,8 @@ export const HEALTH_TOPICS: readonly HealthTopic[] = [
     title: 'Pace of weight change',
     statement:
       'The plan sets a pace of the weight to change ÷ 12 weeks, at least 0.25 and at most 1 lb a week. Nut AI warns you when a pace needs a gap of more than 1,000 kcal a day, or is faster than 1% of your body weight a week. NHLBI: 1 to 2 lb a week is a deficit of 500 to 1,000 kcal a day. CDC: a gradual pace of about 1 to 2 lb a week. Helms 2014: about 0.5 to 1% of body weight a week.',
+    metric:
+      'The plan sets a pace of the weight to change ÷ 12 weeks, at least 0.11 and at most 0.45 kg a week. Nut AI warns you when a pace needs a gap of more than 1,000 kcal a day, or is faster than 1% of your body weight a week. NHLBI: 0.45 to 0.9 kg (1 to 2 lb) a week is a deficit of 500 to 1,000 kcal a day. CDC: a gradual pace of about 0.45 to 0.9 kg (1 to 2 lb) a week. Helms 2014: about 0.5 to 1% of body weight a week.',
     sources: ['nhlbi-1998', 'cdc-losing-weight', 'helms-2014'],
   },
   {
@@ -281,6 +287,8 @@ export const HEALTH_TOPICS: readonly HealthTopic[] = [
     title: 'Adaptive target',
     statement:
       'When adaptive targets are on, Nut AI needs at least 5 weigh-ins and 5 fully logged days in the last 3 weeks. It estimates the calories you burn from your average logged calories and your weight trend (trend change in lb a week × 3,500 ÷ 7). It moves your target a small step toward that estimate, shows a change only when it is 75 kcal or more, and never goes below the lowest target. This method is Nut AI\'s own; the 3,500 kcal rule is cited here.',
+    metric:
+      'When adaptive targets are on, Nut AI needs at least 5 weigh-ins and 5 fully logged days in the last 3 weeks. It estimates the calories you burn from your average logged calories and your weight trend (trend change in kg a week × about 7,700 ÷ 7). It moves your target a small step toward that estimate, shows a change only when it is 75 kcal or more, and never goes below the lowest target. This method is Nut AI\'s own; the rule of 3,500 kcal for 1 lb (about 7,700 kcal for 1 kg) is cited here.',
     sources: ['wishnofsky-1958', 'hall-2008'],
   },
   {

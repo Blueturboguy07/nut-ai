@@ -49,7 +49,8 @@ vi.mock('react-native', () => ({
 }))
 vi.mock('react-native-svg', () => ({ default: 'Svg', Circle: 'Circle', Defs: 'Defs', Line: 'Line', Path: 'Path', Pattern: 'Pattern', Rect: 'Rect', Text: 'SvgText' }))
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }))
-vi.mock('expo-router', () => ({ router: { push: () => undefined, replace: () => undefined, back: () => undefined }, useFocusEffect: once }))
+vi.mock('expo-router', () => ({ router: { push: () => undefined, replace: () => undefined, back: () => undefined }, useFocusEffect: once, useLocalSearchParams: () => ({}) }))
+vi.mock('expo-web-browser', () => ({}))
 vi.mock('expo-haptics', () => ({ selectionAsync: async () => undefined }))
 vi.mock('expo-constants', () => ({ default: {} }))
 vi.mock('./components/Icon', () => ({ Icon: () => null }))
@@ -118,6 +119,7 @@ async function open(load: () => Promise<Page>) {
 }
 
 const POUNDS = /\blbs?\b/
+const POUNDS_EACH = /\d lbs?\b/g
 const KILOGRAMS = /\bkg\b/
 
 const progress = () => import('../app/(tabs)/progress') as Promise<Page>
@@ -126,6 +128,7 @@ const logWeight = () => import('../app/log-weight') as Promise<Page>
 const desired = () => import('../app/onboarding/desired-weight') as Promise<Page>
 const weight = () => import('../app/onboarding/weight') as Promise<Page>
 const plan = () => import('../app/onboarding/plan') as Promise<Page>
+const sources = () => import('../app/sources') as Promise<Page>
 
 /** The set-up, from the answers to the button of the plan. */
 async function setUp(units: 'imperial' | 'metric') {
@@ -175,6 +178,21 @@ describe('a person who chose kg in the set-up reads kg on every page', () => {
   it('Log weight', async () => {
     expect((await open(logWeight))().picker).toMatchObject({ unit: 'kg', value: 70 })
   })
+
+  it('Sources', async () => {
+    const { text } = (await open(sources))()
+    expect(text).toContain('500 kcal a day is about 0.45 kg a week')
+    expect(text).toContain('at least 0.11 and at most 0.45 kg a week')
+    // What the NHLBI and the CDC say stays beside it, and the rule of 3,500 kcal.
+    expect(text.match(POUNDS_EACH)).toHaveLength(4)
+  })
+})
+
+it('Sources in the set-up, before the choice is on the phone', async () => {
+  const { setAnswer } = await import('./onboarding/store')
+  expect((await open(sources))().text).toContain('at most 1 lb a week')
+  setAnswer('units', 'metric')
+  expect((await open(sources))().text).toContain('at most 0.45 kg a week')
 })
 
 describe('the choice after the set-up', () => {

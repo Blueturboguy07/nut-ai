@@ -21,6 +21,7 @@ import {
   type SourceId,
   type SourceScreen,
 } from './health-sources'
+import { LB_PER_KG, lbToKg } from './units'
 
 /**
  * App Store 1.4.1 (rejection of 0.1.9, Dec 1 2026): every health number has
@@ -101,6 +102,16 @@ describe('the citations name the numbers the code uses', () => {
   it('calorie target and pace: 3,500 kcal per lb', () => {
     expect(has(topicById('calorie-target').statement, KCAL_PER_LB)).toBe(true)
     expect(has(topicById('pace').statement, 1000)).toBe(true)
+  })
+
+  it('for a person who chose kg: the same numbers, and each topic that names lb has them', () => {
+    for (const t of HEALTH_TOPICS) expect(Boolean(t.metric), t.id).toBe(/\blb\b/.test(t.statement))
+    const kcalPerKg = KCAL_PER_LB * LB_PER_KG
+    expect(Math.abs(kcalPerKg - 7700)).toBeLessThan(50)
+    expect(topicById('calorie-target').metric).toContain('7,700 kcal')
+    expect(lbToKg(1).toFixed(2)).toBe('0.45')
+    expect(lbToKg(0.25).toFixed(2)).toBe('0.11')
+    expect(lbToKg(2).toFixed(1)).toBe('0.9')
   })
 
   it('lowest target: the flat floors of FLAT_FLOOR_KCAL', () => {
