@@ -25,7 +25,7 @@ vi.mock('react', async (original) => ({
   },
 }))
 vi.mock('react-native', () => ({
-  Keyboard: { dismiss: () => undefined }, Pressable: 'Pressable', ScrollView: 'ScrollView', StyleSheet: { create: (s: unknown) => s, hairlineWidth: 1 }, Text: 'Text', TextInput: 'TextInput', View: 'View',
+  Pressable: 'Pressable', ScrollView: 'ScrollView', StyleSheet: { create: (s: unknown) => s, hairlineWidth: 1 }, Text: 'Text', TextInput: 'TextInput', View: 'View',
 }))
 vi.mock('react-native-svg', () => ({ default: 'Svg', Defs: 'Defs', Pattern: 'Pattern', Rect: 'Rect' }))
 vi.mock('expo-haptics', () => ({ selectionAsync: async () => undefined }))
@@ -51,7 +51,17 @@ function page(startKg: number, startUnits: UnitSystem) {
     const all = inside(make(props as never))
     return all
   }
-  const number = () => draw(EditableValue, { value: fromKg(kg, units), unit: weightUnit(units), ...weightRange(units), onCommit: (v: number) => { kg = toKg(v, units) } })
+  /** The field of an iPhone: the cursor stands behind a number of the app. Only focus() and setSelection() select it, autoFocus does not. */
+  const phone = { text: '', from: 0, to: 0, focus: () => phone.setSelection(0, phone.text.length), setSelection: (from: number, to: number) => { phone.from = from; phone.to = to } }
+  const number = () => {
+    const all = draw(EditableValue, { value: fromKg(kg, units), unit: weightUnit(units), ...weightRange(units), onCommit: (v: number) => { kg = toKg(v, units) } })
+    const input = find(all, 'TextInput')
+    const text = String(input?.props['value'] ?? '')
+    if (text !== phone.text) { phone.text = text; phone.setSelection(text.length, text.length) }
+    const ref = input?.props['ref'] as { current: unknown } | undefined
+    if (ref) ref.current = phone
+    return all
+  }
   const ruler = () => draw(RulerPicker, { ...weightRange(units), width: 390, step: 0.1, value: Number(fromKg(kg, units).toFixed(1)), onChange: (v: number) => { kg = toKg(v, units) } }, units)
   const find = (all: Element[], type: string) => all.find((e) => (e.type as unknown) === type)
   /** The phone: draws until nothing changes, and tells the ruler each place that it goes to. */
@@ -76,6 +86,16 @@ function page(startKg: number, startUnits: UnitSystem) {
     drag: (x: number) => { (find(ruler(), 'ScrollView')!.props['onScroll'] as (e: unknown) => void)({ nativeEvent: { contentOffset: { x } } }); settle() },
     tapNumber: () => { (find(number(), 'Pressable')!.props['onPress'] as () => void)(); settle() },
     type: (text: string) => { for (let i = 1; i <= text.length; i++) (find(number(), 'TextInput')!.props['onChangeText'] as (t: string) => void)(text.slice(0, i)); settle() },
+    /** The keys of the phone: each one replaces what is selected. */
+    press: (keys: string) => {
+      for (const k of keys) {
+        const input = find(number(), 'TextInput')!
+        phone.text = phone.text.slice(0, phone.from) + k + phone.text.slice(phone.to)
+        phone.setSelection(phone.from + 1, phone.from + 1)
+        ;(input.props['onChangeText'] as (t: string) => void)(phone.text)
+        settle()
+      }
+    },
     clear: () => { (find(number(), 'TextInput')!.props['onChangeText'] as (t: string) => void)(''); settle() },
     field: () => find(number(), 'TextInput')!.props['value'],
     leave: () => { (find(number(), 'TextInput')!.props['onBlur'] as () => void)(); settle() },
@@ -143,4 +163,19 @@ it('an empty field keeps the old weight, and a number that cannot be goes to the
   p.type('900')
   p.leave()
   expect(p.shown()).toBe('227.0 kg')
+})
+
+it('a typed number replaces the number that stood there, also after a change of the units', () => {
+  const p = page(70, 'imperial')
+  p.tapNumber()
+  p.press('150.4')
+  expect(p.field()).toBe('150.4')
+  p.leave()
+  expect(p.shown()).toBe('150.4 lbs')
+  p.tapNumber()
+  p.choose('kg')
+  p.press('72.5')
+  expect(p.field()).toBe('72.5')
+  p.leave()
+  expect(p.kg()).toBe(72.5)
 })

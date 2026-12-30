@@ -2,7 +2,6 @@ import * as Haptics from 'expo-haptics'
 import Svg, { Defs, Pattern, Rect } from 'react-native-svg'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,7 +13,7 @@ import {
 } from 'react-native'
 import { Icon, type IconName } from '../Icon'
 import { useTheme } from '../../theme/ThemeProvider'
-import { MIN_TAP_TARGET, radius, space, tap, type } from '../../theme/tokens'
+import { MIN_TAP_TARGET, radius, space, type } from '../../theme/tokens'
 
 /**
  * The three input controls the onboarding flow needs: a selectable option
@@ -323,6 +322,14 @@ export function EditableValue({
     else setDraft(value.toFixed(1))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unit])
+  // A number that only stands there is selected, so the first digit replaces it. autoFocus does not
+  // select on an iPhone: a typed 150.4 came after the old number, as 154.3150.4. focus() does.
+  const field = useRef<TextInput>(null)
+  useEffect(() => {
+    if (!editing || typed.current) return
+    field.current?.focus()
+    field.current?.setSelection(0, draft.length)
+  }, [editing, draft])
 
   return (
     <View style={{ alignItems: 'center' }}>
@@ -331,7 +338,7 @@ export function EditableValue({
       {editing ? (
         <View style={styles.editRow}>
           <TextInput
-            autoFocus
+            ref={field}
             selectTextOnFocus
             keyboardType="decimal-pad"
             returnKeyType="done"
@@ -374,16 +381,11 @@ export function EditableValue({
         </Pressable>
       )}
 
-      {editing ? (
-        // The number keys of an iPhone have no return key, and they cover Save and Continue.
-        <Pressable accessibilityRole="button" onPress={() => Keyboard.dismiss()} style={tap}>
-          <Text style={[type.bodyStrong, { color: theme.text }]}>Done</Text>
-        </Pressable>
-      ) : (
+      {!editing ? (
         <Text style={[type.caption, { color: theme.textFaint, marginTop: space.xs }]}>
           Tap to type
         </Text>
-      )}
+      ) : null}
     </View>
   )
 }

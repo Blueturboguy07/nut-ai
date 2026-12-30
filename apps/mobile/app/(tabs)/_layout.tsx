@@ -206,7 +206,8 @@ const styles = StyleSheet.create({
   },
   action: {
     width: '47%',
-    aspectRatio: 1.6,
+    // Not aspectRatio: in a row that wraps, the card gets a smaller height than its content is placed in, and the label touches the edge.
+    minHeight: 110,
     borderRadius: radius.lg,
     alignItems: 'center',
     justifyContent: 'center',

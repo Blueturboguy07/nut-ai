@@ -37,3 +37,11 @@ it('a screen reader finds each button of the + menu, and not the page behind it'
   const page = (menu.props['children'] as Element[])[0]!
   expect(page.props['accessibilityViewIsModal']).toBe(true)
 })
+
+it('the cards of the + menu get their height from minHeight: aspectRatio cut off the space below the label', async () => {
+  const { default: TabLayout } = await import('../app/(tabs)/_layout')
+  const cards = inside(inside(TabLayout()).find(is('Modal'))!.props['children']).filter(is('Pressable'))
+    .map((b) => Object.assign({}, ...[b.props['style']].flat()) as Record<string, unknown>).filter((s) => s['width'] === '47%')
+  expect(cards).toHaveLength(6)
+  for (const c of cards) expect([c['minHeight'], c['aspectRatio']]).toEqual([110, undefined])
+})
