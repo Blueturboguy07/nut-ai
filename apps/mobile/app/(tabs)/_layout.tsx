@@ -121,8 +121,11 @@ export default function TabLayout() {
       </Tabs>
 
       <Modal visible={sheetOpen} transparent animationType="fade" onRequestClose={() => setSheetOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setSheetOpen(false)}>
-          <View style={[styles.grid, { paddingBottom: Math.max(insets.bottom, space.md) + 90 }]}>
+        {/* The dark part lies beside the buttons, not around them: a screen reader reads a Pressable as one button with everything in it.
+            accessibilityViewIsModal: VoiceOver leaves the page behind the menu out. */}
+        <View accessibilityViewIsModal style={styles.backdrop}>
+          <Pressable accessible={false} importantForAccessibility="no" style={StyleSheet.absoluteFill} onPress={() => setSheetOpen(false)} />
+          <View pointerEvents="box-none" style={[styles.grid, { paddingBottom: Math.max(insets.bottom, space.md) + 90 }]}>
             {ACTIONS.map((a) => (
               <Pressable
                 key={a.label}
@@ -142,7 +145,7 @@ export default function TabLayout() {
             ))}
           </View>
 
-          <View style={[styles.closeWrap, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
+          <View pointerEvents="box-none" style={[styles.closeWrap, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
             <View style={{ flex: 1 }} />
             <Pressable
               accessibilityRole="button"
@@ -153,7 +156,7 @@ export default function TabLayout() {
               <Icon name="close" size={22} color={theme.bg} weight={2.2} />
             </Pressable>
           </View>
-        </Pressable>
+        </View>
         <ReportPage />
       </Modal>
     </>

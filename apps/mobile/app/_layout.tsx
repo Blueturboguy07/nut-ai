@@ -12,7 +12,9 @@ import { openNutritionDb } from '../src/db/expo-adapter'
 import { aiConsentCopy, setAiConsentPrompter } from '../src/inference/ai-consent'
 import { ensurePublikWallet, publikAiProviders, setPublikSelfTestExtra } from '../src/inference/publik'
 import { APP_NAME } from '../src/inference/publik-copy'
-import { BugButton, notePage, noteError, ReportPage } from '../src/publik-report'
+import { BugButton, notePage, noteError, ReportPage, useReportOpen } from '../src/publik-report'
+import { useUpdateFree } from '../src/publik-update'
+import { useScan } from '../src/scan/store'
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider'
 
 import { ONBOARDING_DONE_KEY } from '../src/onboarding/done-key'
@@ -91,6 +93,11 @@ function Root() {
   // The names of the pages for "Report a Bug": the names of the routes, nothing that the person typed.
   const page = useSegments().filter((s) => !s.startsWith('(')).join('/') || 'home'
   useEffect(() => notePage(page), [page])
+
+  // Android: an update may close the app on the three tabs, while no photo is read and no report waits.
+  const scan = useScan().kind
+  const reporting = useReportOpen()
+  useUpdateFree(useSegments()[0] === '(tabs)' && scan !== 'captured' && scan !== 'analyzing' && !reporting)
 
   // A reinstall keeps the publik key (Keychain) but not the app's storage:
   // keep the sign-in, and read the plan again, so every screen shows one

@@ -37,6 +37,7 @@ import { CANCEL_PLAN_NOTE, CANCEL_PLAN_URL, cancelPlanStep, NO_PLAN_BODY, NO_PLA
 import { SourcesLink } from '../../src/components/SourcesLink'
 import { Icon } from '../../src/components/Icon'
 import { BugButton } from '../../src/publik-report'
+import { UpdateCard, UpdateSwitch, useUpdates } from '../../src/publik-update'
 import { useTheme } from '../../src/theme/ThemeProvider'
 import { radius, space, tap, type } from '../../src/theme/tokens'
 import type { UnitSystem } from '../../src/units'
@@ -82,6 +83,7 @@ export default function Profile() {
   const [countUse, setCountUse] = useState(true)
   const [accountBusy, setAccountBusy] = useState(false)
   const [round, setRound] = useState(0)
+  const updates = useUpdates()
 
   useFocusEffect(
     useCallback(() => {
@@ -505,6 +507,17 @@ export default function Profile() {
             }}
           />
         </Section>
+
+        {updates.offered ? (
+          <Section title="Updates">
+            <Row label="Check for updates" value="" onPress={updates.check} />
+            <Text accessibilityLiveRegion="polite" style={[type.caption, { color: theme.textMuted, padding: space.lg, paddingBottom: 0 }]}>
+              {updates.line}
+            </Text>
+            <UpdateCard always style={{ marginHorizontal: space.lg, backgroundColor: theme.bgElevated }} />
+            <UpdateSwitch style={styles.row} />
+          </Section>
+        ) : null}
 
         <Section title="Help">
           <Row label="Help and support" value="" onPress={() => void openPublikLink(supportUrl({ source: 'profile' }))} />

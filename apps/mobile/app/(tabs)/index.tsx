@@ -28,6 +28,7 @@ import { StatusBarScrim } from '../../src/components/StatusBarScrim'
 import { SourcesLink } from '../../src/components/SourcesLink'
 import { APP_NAME } from '../../src/inference/publik-copy'
 import { BugButton, FeedbackStepOnce } from '../../src/publik-report'
+import { UpdateCard } from '../../src/publik-update'
 import { radius, space, tap, tapIcon, type } from '../../src/theme/tokens'
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -146,6 +147,8 @@ export default function Home() {
           <Text style={[styles.wordmark, { color: theme.text }]}>{APP_NAME}</Text>
           <BugButton />
         </View>
+
+        <UpdateCard style={{ marginHorizontal: space.lg }} />
 
         {/* Day strip */}
         <DayStrip selected={offset} onSelect={setOffset} />

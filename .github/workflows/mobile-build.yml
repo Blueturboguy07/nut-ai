@@ -593,7 +593,8 @@ jobs:
         env:
           PUBLIK_APP_TOKEN: ${{ secrets.PUBLIK_APP_TOKEN }}
         run: |
-          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --stacktrace
+          # The rules of an update (PublikUpdateTest.kt), then the app.
+          ./gradlew :publik-launch:testReleaseUnitTest assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --stacktrace
           A=app/build/outputs/apk/release/app-release.apk
           test -f "$A"
           ls -l "$A"
