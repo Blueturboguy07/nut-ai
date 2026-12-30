@@ -20,6 +20,7 @@ import { localDate, slotFor } from './date-utils'
 import { clearCredential } from '../inference/credentials'
 import { forgetPublikNow } from '../inference/publik'
 import { openUserDb } from '../db/expo-adapter'
+import type { UnitSystem } from '../units'
 
 export { localDate, slotFor }
 
@@ -163,6 +164,19 @@ export async function setting(key: string, fallback = ''): Promise<string> {
 export async function putSetting(key: string, value: string): Promise<void> {
   const h = await db()
   await h.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?,?)', [key, value])
+}
+
+/** Pounds or kilograms, as the person chose in the set-up, on Profile or on Log weight. */
+export async function unitSystem(): Promise<UnitSystem> {
+  const h = await db()
+  const row = await h.get<{ units: string }>('SELECT units FROM user_profile WHERE id = 1')
+  return row?.units === 'metric' ? 'metric' : 'imperial'
+}
+
+/** Only the words change: every stored weight stays in kg. */
+export async function putUnitSystem(units: UnitSystem): Promise<void> {
+  const h = await db()
+  await h.run('UPDATE user_profile SET units = ? WHERE id = 1', [units])
 }
 
 /** A consent the user gave, with when and to which version of the text. */
@@ -524,6 +538,7 @@ export async function runAdaptive(now: number): Promise<AdaptiveOutcome> {
     avgDailyIntakeKcal: sum / admitted,
     trendSlopeLbPerWeek: slope,
     updateCount,
+    metric: (await unitSystem()) === 'metric',
   })
 
   await putSetting('adaptive.updateCount', String(updateCount + 1))

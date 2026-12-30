@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Svg, { Circle, Line as SvgLine, Path, Rect, Text as SvgText } from 'react-native-svg'
 import { bmi, computeTrend, trendSlopeLbPerWeek, type TrendPoint, type WeightPoint } from '@nutai/goals'
-import { currentGoal, db, setting, weightHistory, type CurrentGoal } from '../../src/data/repo'
+import { currentGoal, db, setting, unitSystem, weightHistory, type CurrentGoal } from '../../src/data/repo'
 import { Icon } from '../../src/components/Icon'
 import { SourcesLink } from '../../src/components/SourcesLink'
 import { BMI_NOTE } from '../../src/health-sources'
@@ -12,8 +12,7 @@ import { StatusBarScrim } from '../../src/components/StatusBarScrim'
 import { BugButton } from '../../src/publik-report'
 import { useTheme } from '../../src/theme/ThemeProvider'
 import { radius, space, tap, type } from '../../src/theme/tokens'
-
-const LB_PER_KG = 2.20462
+import { fromKg, kgToLb, paceText, weightText, type UnitSystem } from '../../src/units'
 
 const WINDOWS = [
   { key: '90D', days: 90 },
@@ -33,6 +32,7 @@ export default function Progress() {
   const [heightCm, setHeightCm] = useState<number | null>(null)
   const [goalKg, setGoalKg] = useState<number | null>(null)
   const [streak, setStreak] = useState(0)
+  const [units, setUnits] = useState<UnitSystem>('imperial')
   const [window, setWindow] = useState<(typeof WINDOWS)[number]['key']>('90D')
 
   useFocusEffect(
@@ -40,14 +40,16 @@ export default function Progress() {
       let alive = true
       void (async () => {
         const h = await db()
-        const [pts, g, target, profile, days] = await Promise.all([
+        const [pts, g, target, profile, days, chosen] = await Promise.all([
           weightHistory(),
           currentGoal(),
           setting('goal.desiredWeightKg', ''),
           h.get<{ height_cm: number }>('SELECT height_cm FROM user_profile WHERE id = 1'),
           h.all<{ local_date: string }>('SELECT DISTINCT local_date FROM meals ORDER BY local_date DESC'),
+          unitSystem(),
         ])
         if (!alive) return
+        setUnits(chosen)
         setPoints(pts)
         setGoal(g)
         setGoalKg(target ? Number(target) : null)
@@ -74,7 +76,7 @@ export default function Progress() {
     startKg != null && currentKg != null && goalKg != null && !maintaining
       ? Math.max(0, Math.min(1, (currentKg - startKg) / (goalKg - startKg)))
       : 0
-  const goalBadge = goalBadgeText(maintaining, pctOfGoal, currentKg, goalKg)
+  const goalBadge = goalBadgeText(maintaining, pctOfGoal, currentKg, goalKg, units)
 
   const visible = useMemo(() => {
     const w = WINDOWS.find((x) => x.key === window)
@@ -120,7 +122,7 @@ export default function Progress() {
             </Pressable>
           </View>
           <Text style={[styles.big, { color: theme.text }]}>
-            {currentKg != null ? `${(currentKg * LB_PER_KG).toFixed(1)} lbs` : '—'}
+            {currentKg != null ? weightText(currentKg, units) : '—'}
           </Text>
 
           {maintaining ? null : (
@@ -130,10 +132,10 @@ export default function Progress() {
           )}
           <View style={styles.spread}>
             <Text style={[type.caption, { color: theme.textMuted }]}>
-              Start: {startKg != null ? `${(startKg * LB_PER_KG).toFixed(1)} lbs` : '—'}
+              Start: {startKg != null ? weightText(startKg, units) : '—'}
             </Text>
             <Text style={[type.caption, { color: theme.textMuted }]}>
-              Goal: {goalKg != null ? `${(goalKg * LB_PER_KG).toFixed(1)} lbs` : '—'}
+              Goal: {goalKg != null ? weightText(goalKg, units) : '—'}
             </Text>
           </View>
         </View>
@@ -153,7 +155,7 @@ export default function Progress() {
               No weigh-ins yet. The trend line starts after a few weigh-ins.
             </Text>
           ) : (
-            <WeightChart trend={visible} />
+            <WeightChart trend={visible} units={units} />
           )}
 
           <View style={[styles.segment, { backgroundColor: theme.bgElevated }]}>
@@ -185,9 +187,9 @@ export default function Progress() {
         <View style={[styles.card, { backgroundColor: theme.bgSunken }]}>
           <Text style={[type.heading, { color: theme.text }]}>Weight changes</Text>
           {CHANGE_WINDOWS.map((d) => (
-            <ChangeRow key={d} label={`${d} day`} lbs={changeOver(trend, d)} />
+            <ChangeRow key={d} label={`${d} day`} kg={changeOver(trend, d)} units={units} />
           ))}
-          <ChangeRow label="All time" lbs={changeOver(trend, Number.POSITIVE_INFINITY)} />
+          <ChangeRow label="All time" kg={changeOver(trend, Number.POSITIVE_INFINITY)} units={units} />
           <Text style={[type.caption, { color: theme.textFaint, marginTop: space.md, lineHeight: 18 }]}>
             Measured on the trend line, not on single weigh-ins, because body weight goes up and down
             from day to day.
@@ -198,7 +200,7 @@ export default function Progress() {
         <View style={[styles.card, { backgroundColor: theme.bgSunken }]}>
           <Text style={[type.heading, { color: theme.text }]}>Rate of change</Text>
           <Text style={[styles.big, { color: theme.text }]}>
-            {slope == null ? '—' : `${slope > 0 ? '+' : ''}${slope.toFixed(2)} lb/wk`}
+            {slope == null ? '—' : `${slope > 0 ? '+' : ''}${paceText(slope, units)}/wk`}
           </Text>
           <Text style={[type.caption, { color: theme.textMuted }]}>
             {slope == null ? 'Not enough weigh-ins yet.' : `From ${raw.length} weigh-ins.`}
@@ -257,25 +259,25 @@ function iso(ms: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-/** Change over N days, measured on the TREND rather than raw entries. */
+/** Change over N days in kg, measured on the TREND rather than raw entries. */
 function changeOver(trend: TrendPoint[], days: number): number | null {
   const last = trend[trend.length - 1]
   const first = trend[0]
   if (!last || !first) return null
   const target = Number.isFinite(days) ? last.day - days : first.day
   const start = [...trend].reverse().find((p) => p.day <= target) ?? first
-  return (last.trendKg - start.trendKg) * LB_PER_KG
+  return last.trendKg - start.trendKg
 }
 
-function ChangeRow({ label, lbs }: { label: string; lbs: number | null }) {
+function ChangeRow({ label, kg, units }: { label: string; kg: number | null; units: UnitSystem }) {
   const theme = useTheme()
-  const none = lbs == null || Math.abs(lbs) < 0.05
-  const up = (lbs ?? 0) > 0
+  const none = kg == null || Math.abs(fromKg(kg, units)) < 0.05
+  const up = (kg ?? 0) > 0
   return (
     <View style={styles.changeRow}>
       <Text style={[type.body, { color: theme.textMuted, width: 78 }]}>{label}</Text>
       <Text style={[type.bodyStrong, { color: theme.text, flex: 1 }]}>
-        {lbs == null ? '—' : `${lbs > 0 ? '+' : ''}${lbs.toFixed(1)} lbs`}
+        {kg == null ? '—' : `${kg > 0 ? '+' : ''}${weightText(kg, units)}`}
       </Text>
       <Text style={[type.caption, { color: none ? theme.textMuted : theme.protein }]}>
         {none ? 'No change' : up ? 'Increase' : 'Decrease'}
@@ -284,7 +286,7 @@ function ChangeRow({ label, lbs }: { label: string; lbs: number | null }) {
   )
 }
 
-function WeightChart({ trend }: { trend: TrendPoint[] }) {
+function WeightChart({ trend, units }: { trend: TrendPoint[]; units: UnitSystem }) {
   const theme = useTheme()
   const W = 300
   const H = 170
@@ -301,6 +303,8 @@ function WeightChart({ trend }: { trend: TrendPoint[] }) {
   const y = (kg: number) => H - 24 - ((kg - min + pad) / (span + pad * 2)) * (H - 48)
 
   const gridVals = [min + span, min + span / 2, min]
+  // Kilograms that are near each other: "70.5", or two lines have the same number.
+  const digits = fromKg(span, units) < 2 ? 1 : 0
   let d = ''
   trend.forEach((p, i) => {
     d += `${i === 0 ? 'M' : 'L'} ${x(i)} ${y(p.trendKg)} `
@@ -313,7 +317,7 @@ function WeightChart({ trend }: { trend: TrendPoint[] }) {
       ))}
       {gridVals.map((v, i) => (
         <SvgText key={`t${i}`} x={2} y={y(v) + 4} fontSize="10" fill={theme.textFaint}>
-          {(v * LB_PER_KG).toFixed(0)}
+          {fromKg(v, units).toFixed(digits)}
         </SvgText>
       ))}
       {trend.map((p, i) =>
@@ -379,11 +383,11 @@ const styles = StyleSheet.create({
  * for a goal to keep the weight, how near the weight is to it. null: no goal
  * weight or no weigh-in yet.
  */
-function goalBadgeText(maintaining: boolean, pct: number, currentKg: number | null, goalKg: number | null): string | null {
+function goalBadgeText(maintaining: boolean, pct: number, currentKg: number | null, goalKg: number | null, units: UnitSystem): string | null {
   if (goalKg == null || currentKg == null) return null
   if (maintaining) {
-    const offLb = Math.abs(currentKg - goalKg) * LB_PER_KG
-    return offLb < 0.5 ? 'At your goal weight' : `${offLb.toFixed(1)} lbs from your goal weight`
+    const offKg = Math.abs(currentKg - goalKg)
+    return kgToLb(offKg) < 0.5 ? 'At your goal weight' : `${weightText(offKg, units)} from your goal weight`
   }
   return `${Math.round(pct * 100)}% of the way to your goal`
 }

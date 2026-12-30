@@ -1,4 +1,5 @@
 import type { Goal } from '@nutai/goals'
+import { lbToKg, type UnitSystem } from '../units'
 
 /**
  * The onboarding words that depend on the goal (lose, maintain or gain).
@@ -73,10 +74,10 @@ export function trendCopy(goal: Goal): { title: string; facts: string[] } {
 }
 
 /** The plan screen's headline: the goal, with no date in it. */
-export function planGoalLine(goal: Goal, deltaLb: number): string {
+export function planGoalLine(goal: Goal, deltaLb: number, units: UnitSystem = 'imperial'): string {
   const lbs = Math.round(deltaLb)
   if (goal === 'maintain' || lbs < 1) return 'Goal: keep your weight steady'
-  return `Goal: ${goal === 'gain' ? 'gain' : 'lose'} ${lbs} lbs`
+  return `Goal: ${goal === 'gain' ? 'gain' : 'lose'} ${units === 'metric' ? `${Number(lbToKg(deltaLb).toFixed(1))} kg` : `${lbs} lbs`}`
 }
 
 /**

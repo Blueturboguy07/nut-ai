@@ -1,9 +1,13 @@
 package expo.modules.publiklaunch
 
+import android.icu.util.LocaleData
+import android.icu.util.ULocale
+import android.os.Build
 import android.os.Process
 import android.util.Log
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.util.Locale
 
 /**
  * The native half of the publik module's launch switches (modules/publik-launch/index.ts).
@@ -44,6 +48,14 @@ class PublikLaunchModule : Module() {
     // Android: no iOS simulator (the purchase-link rule, publik-core.ts purchaseLinksFor).
     Function("isSimulator") {
       false
+    }
+
+    // Every build: the measurement system of the phone. It follows the region, and on new
+    // versions of Android the person can change it (Settings, Regional preferences).
+    Function("usesMetric") {
+      val locale = Locale.getDefault()
+      if (Build.VERSION.SDK_INT >= 28) LocaleData.getMeasurementSystem(ULocale.forLocale(locale)) != LocaleData.MeasurementSystem.US
+      else locale.country !in setOf("US", "LR")
     }
 
     // Every build: one line in logcat (tag "publik"). Never a secret.

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { ActivityLevel, Goal, Sex } from '@nutai/goals'
 import type { ProviderId } from '@nutai/prompt'
+import { LB_PER_KG, type UnitSystem } from '../units'
 
 /**
  * Onboarding answers.
@@ -32,7 +33,6 @@ import type { ProviderId } from '@nutai/prompt'
  */
 
 export type WorkoutFrequency = '0-2' | '3-5' | '6+'
-export type UnitSystem = 'imperial' | 'metric'
 
 export type DietStyle =
   | 'balanced'
@@ -100,6 +100,12 @@ const EMPTY: OnboardingAnswers = {
 }
 
 let answers: OnboardingAnswers = { ...EMPTY }
+
+/** The units before the person chooses: those of the phone (app/onboarding/_layout.tsx, before its first screen). */
+export function startWithUnits(units: UnitSystem): void {
+  EMPTY.units = units
+  answers = { ...answers, units }
+}
 const listeners = new Set<() => void>()
 
 function emit() {
@@ -274,8 +280,6 @@ export function todayEmphasisFor(a: Accomplish | null): 'calories' | 'protein' |
   }
 }
 
-export const LB_PER_KG = 2.20462
-
 /**
  * Weight change below this is treated as "maintain".
  *
@@ -301,6 +305,3 @@ export function inferredGoal(a: Pick<OnboardingAnswers, 'weightKg' | 'desiredWei
   if (Math.abs(deltaLb) < MAINTAIN_THRESHOLD_LB) return 'maintain'
   return deltaLb > 0 ? 'gain' : 'lose'
 }
-
-export const lbToKg = (lb: number): number => lb / LB_PER_KG
-export const kgToLb = (kg: number): number => kg * LB_PER_KG

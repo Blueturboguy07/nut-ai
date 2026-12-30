@@ -20,13 +20,13 @@ import {
   ageFrom,
   DIET_BIAS,
   inferredGoal,
-  kgToLb,
   useAnswers,
 } from '../../src/onboarding/store'
 import { BugButton, feedbackStepSeen, noteError } from '../../src/publik-report'
 import { useTheme } from '../../src/theme/ThemeProvider'
 import { APP_NAME } from '../../src/inference/publik-copy'
 import { radius, space, type } from '../../src/theme/tokens'
+import { kgToLb, paceText, weightText } from '../../src/units'
 
 /**
  * The plan reveal.
@@ -88,6 +88,7 @@ export default function PlanScreen() {
       activity: activityFor(a.workoutsPerWeek),
       goal: derivedGoal,
       rateLbPerWeek: rate,
+      metric: a.units === 'metric',
     })
     const macros = computeMacros(target.target, body.weightKg, derivedGoal)
 
@@ -100,7 +101,7 @@ export default function PlanScreen() {
   }, [a, derivedGoal])
 
   const gaining = derivedGoal === 'gain'
-  const goalLine = planGoalLine(derivedGoal, plan.deltaLb)
+  const goalLine = planGoalLine(derivedGoal, plan.deltaLb, a.units)
   const dateLine = planDateLine(derivedGoal, plan.deltaLb, plan.dateLabel)
 
   const diet = a.dietStyle ? DIET_BIAS[a.dietStyle] : null
@@ -131,7 +132,7 @@ export default function PlanScreen() {
         {derivedGoal === 'lose' && dateLine ? (
           <View style={{ marginTop: space.xl }}>
             <ProgressChart
-              targetLabel={`${kgToLb(a.desiredWeightKg ?? a.weightKg ?? 80).toFixed(1)} lbs`}
+              targetLabel={weightText(a.desiredWeightKg ?? a.weightKg ?? 80, a.units)}
               dateLabel={plan.dateLabel}
             />
           </View>
@@ -198,7 +199,7 @@ export default function PlanScreen() {
             />
             {derivedGoal !== 'maintain' ? (
               <MathRow
-                label={`${gaining ? '+' : '−'} ${plan.rate.toFixed(2)} lb/week`}
+                label={`${gaining ? '+' : '−'} ${paceText(plan.rate, a.units)}/week`}
                 value={`${gaining ? '+' : '−'}${Math.round((plan.rate * KCAL_PER_LB) / 7)} kcal`}
               />
             ) : null}
@@ -216,8 +217,8 @@ export default function PlanScreen() {
             Based on your inputs.
           </Text>
           <View style={[styles.mathCard, { backgroundColor: theme.bgElevated }]}>
-            <InfoRow icon="person" label="Starting weight" value={`${kgToLb(a.weightKg ?? 80).toFixed(1)} lbs`} />
-            <InfoRow icon="target" label="Goal weight" value={`${kgToLb(a.desiredWeightKg ?? a.weightKg ?? 80).toFixed(1)} lbs`} />
+            <InfoRow icon="person" label="Starting weight" value={weightText(a.weightKg ?? 80, a.units)} />
+            <InfoRow icon="target" label="Goal weight" value={weightText(a.desiredWeightKg ?? a.weightKg ?? 80, a.units)} />
             <InfoRow icon="steps" label="Activity level" value={activityFor(a.workoutsPerWeek)} />
             {diet ? <InfoRow icon="bowl" label="Diet" value={diet.label} /> : null}
           </View>

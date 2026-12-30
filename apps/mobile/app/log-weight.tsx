@@ -2,13 +2,12 @@ import { router } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { EditableValue, RulerPicker } from '../src/components/onboarding/Controls'
-import { logWeight, setting, weightHistory } from '../src/data/repo'
+import { EditableValue, RulerPicker, Segmented } from '../src/components/onboarding/Controls'
+import { logWeight, putUnitSystem, unitSystem, weightHistory } from '../src/data/repo'
 import { useTheme } from '../src/theme/ThemeProvider'
 import { MIN_TAP_TARGET, radius, space, tap, type } from '../src/theme/tokens'
 import { SourcesLink } from '../src/components/SourcesLink'
-
-const LB_PER_KG = 2.20462
+import { fromKg, toKg, WEIGHT_UNITS, weightRange, weightUnit, type UnitSystem } from '../src/units'
 
 /**
  * Log today's weight.
@@ -26,18 +25,18 @@ export default function LogWeight() {
   const { width } = useWindowDimensions()
 
   const [kg, setKg] = useState(80)
-  const [imperial, setImperial] = useState(true)
+  const [units, setUnits] = useState<UnitSystem>('imperial')
   const [saving, setSaving] = useState(false)
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
     let alive = true
     void (async () => {
-      const [history, units] = await Promise.all([weightHistory(), setting('units', 'imperial')])
+      const [history, chosen] = await Promise.all([weightHistory(), unitSystem()])
       if (!alive) return
       const last = history[history.length - 1]
       if (last) setKg(last.weightKg)
-      setImperial(units !== 'metric')
+      setUnits(chosen)
       setReady(true)
     })()
     return () => {
@@ -45,9 +44,8 @@ export default function LogWeight() {
     }
   }, [])
 
-  const shown = imperial ? kg * LB_PER_KG : kg
-  const min = imperial ? 60 : 30
-  const max = imperial ? 500 : 227
+  const shown = fromKg(kg, units)
+  const { min, max } = weightRange(units)
 
   async function save() {
     if (saving) return
@@ -75,13 +73,23 @@ export default function LogWeight() {
 
       {ready ? (
         <>
-          <View style={{ alignItems: 'center', marginTop: space.xxxl }}>
+          <View style={{ alignItems: 'center', marginTop: space.lg }}>
+            <Segmented
+              options={WEIGHT_UNITS}
+              value={units}
+              onChange={(u) => {
+                setUnits(u)
+                void putUnitSystem(u)
+              }}
+            />
+          </View>
+          <View style={{ alignItems: 'center', marginTop: space.xl }}>
             <EditableValue
               value={shown}
-              unit={imperial ? 'lbs' : 'kg'}
+              unit={weightUnit(units)}
               min={min}
               max={max}
-              onCommit={(v) => setKg(imperial ? v / LB_PER_KG : v)}
+              onCommit={(v) => setKg(toKg(v, units))}
             />
           </View>
 
@@ -92,7 +100,7 @@ export default function LogWeight() {
               max={max}
               step={0.1}
               value={Number(shown.toFixed(1))}
-              onChange={(v) => setKg(imperial ? v / LB_PER_KG : v)}
+              onChange={(v) => setKg(toKg(v, units))}
             />
           </View>
         </>
