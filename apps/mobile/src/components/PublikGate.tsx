@@ -7,8 +7,9 @@ import { PUBLIK_GATE_MODE } from '../build-flags'
 import { birthYearOnFile, putSetting, setting } from '../data/repo'
 import { closePublikLink, onPublikSignOut, openPublikLink, runPublikGate, setPublikPlanAllowedCheck } from '../inference/publik'
 import type { Choice, GateAction, GateScreen, GateUI } from '../inference/publik-core'
+import { UpdateCard, useUpdateFree } from '../publik-update'
 import { isAdult } from '../onboarding/adult'
-import { BugButton, noteError } from '../publik-report'
+import { BugButton, noteError, useReportOpen } from '../publik-report'
 import { useTheme } from '../theme/ThemeProvider'
 import { markFirstScreenReady } from './LaunchScreen'
 import { StatusBarScrim } from './StatusBarScrim'
@@ -148,6 +149,9 @@ export function GateView({ shown, onClose }: { shown: Shown | null; onClose?: ()
   // "publik is not reachable", with its reason: a report from here says why the sign-in does not work.
   const fault = s?.id === 'unreachable' ? s.body : ''
   useEffect(() => noteError(fault), [fault])
+  // Android: a sign-in that does not work can need the update. The page over the tabs ("Not now") says nothing: app/_layout.tsx does.
+  const reporting = useReportOpen()
+  useUpdateFree(onClose ? null : !!shown && !shown.busy && !reporting)
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
@@ -169,6 +173,7 @@ export function GateView({ shown, onClose }: { shown: Shown | null; onClose?: ()
             contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xl }}
             showsVerticalScrollIndicator={false}
           >
+            {onClose ? null : <UpdateCard style={{ marginTop: 0, marginBottom: space.lg }} />}
             <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>
               {s.title}
             </Text>

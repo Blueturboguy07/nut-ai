@@ -8,7 +8,7 @@ import type { ProviderId } from '@nutai/prompt'
 import { HEALTHKIT_IN_BUILD } from '../../src/health/build'
 import { availability, requestPermissions } from '../../src/health/healthkit'
 import { exportAndShareBackup, finishRestore, importBackup, pickBackupFile } from '../../src/data/backup'
-import { currentGoal, resetEverything, setting, type CurrentGoal } from '../../src/data/repo'
+import { currentGoal, putUnitSystem, resetEverything, setting, unitSystem, type CurrentGoal } from '../../src/data/repo'
 import { loadCredential, maskCredential } from '../../src/inference/credentials'
 import { PUBLIK_GATE_MODE } from '../../src/build-flags'
 import {
@@ -30,14 +30,17 @@ import { planStatus, publikClaimState, type PlanStatus } from '../../src/inferen
 import { APP_NAME, appVersionLine, planStatusLine, PRIVACY_URL } from '../../src/inference/publik-copy'
 import { PROVIDER_NAME } from '../../src/components/CredentialForm'
 import { PlanUseBar } from '../../src/components/PublikDisclosure'
+import { Segmented } from '../../src/components/onboarding/Controls'
 import { StatusBarScrim } from '../../src/components/StatusBarScrim'
 import { supportUrl } from '../../src/support'
 import { CANCEL_PLAN_NOTE, CANCEL_PLAN_URL, cancelPlanStep, NO_PLAN_BODY, NO_PLAN_TITLE } from '../../src/cancel-plan'
 import { SourcesLink } from '../../src/components/SourcesLink'
 import { Icon } from '../../src/components/Icon'
 import { BugButton } from '../../src/publik-report'
+import { UpdateCard, UpdateSwitch, useUpdates } from '../../src/publik-update'
 import { useTheme } from '../../src/theme/ThemeProvider'
 import { radius, space, tap, type } from '../../src/theme/tokens'
+import type { UnitSystem } from '../../src/units'
 
 /**
  * Profile.
@@ -71,6 +74,7 @@ export default function Profile() {
   const [healthAvail, setHealthAvail] = useState<'available' | 'not-ios' | 'unavailable' | 'checking'>('checking')
   const [healthBusy, setHealthBusy] = useState(false)
   const [diet, setDiet] = useState('')
+  const [units, setUnits] = useState<UnitSystem | null>(null)
   const [providerLabel, setProviderLabel] = useState('—')
   // The publik plan under the AI provider row; null: not publik, or not linked.
   const [plan, setPlan] = useState<{ line: string; status: PlanStatus | null } | null>(null)
@@ -79,20 +83,23 @@ export default function Profile() {
   const [countUse, setCountUse] = useState(true)
   const [accountBusy, setAccountBusy] = useState(false)
   const [round, setRound] = useState(0)
+  const updates = useUpdates()
 
   useFocusEffect(
     useCallback(() => {
       let alive = true
       void (async () => {
-        const [g, avail, d, p] = await Promise.all([
+        const [g, avail, d, p, u] = await Promise.all([
           currentGoal(),
           HEALTHKIT_IN_BUILD ? availability() : Promise.resolve('unavailable' as const),
           setting('diet.style', 'balanced'),
           setting('provider'),
+          unitSystem(),
         ])
         if (!alive) return
         setGoal(g)
         setDiet(d)
+        setUnits(u)
         const [inNow, counting] = await Promise.all([
           publikSignedIn().catch(() => false),
           countAppUse().catch(() => true),
@@ -359,6 +366,22 @@ export default function Profile() {
             value={goal ? `${Math.round(goal.protein_g)} / ${Math.round(goal.carbs_g)} / ${Math.round(goal.fat_g)} g` : '—'}
             onPress={() => router.push('/edit-goals' as never)}
           />
+          {units ? (
+            <View style={[styles.row, { borderBottomColor: theme.border, paddingVertical: space.sm }]}>
+              <Text style={[type.body, { color: theme.text, flex: 1 }]}>Units</Text>
+              <Segmented
+                options={[
+                  { value: 'imperial', label: 'lbs, ft' },
+                  { value: 'metric', label: 'kg, cm' },
+                ]}
+                value={units}
+                onChange={(u) => {
+                  setUnits(u)
+                  void putUnitSystem(u)
+                }}
+              />
+            </View>
+          ) : null}
           <Row label="Log weight" value="" onPress={() => router.push('/log-weight' as never)} />
           <Row label="Diet style" value={diet} />
           <Row
@@ -484,6 +507,17 @@ export default function Profile() {
             }}
           />
         </Section>
+
+        {updates.offered ? (
+          <Section title="Updates">
+            <Row label="Check for updates" value="" onPress={updates.check} />
+            <Text accessibilityLiveRegion="polite" style={[type.caption, { color: theme.textMuted, padding: space.lg, paddingBottom: 0 }]}>
+              {updates.line}
+            </Text>
+            <UpdateCard always style={{ marginHorizontal: space.lg, backgroundColor: theme.bgElevated }} />
+            <UpdateSwitch style={styles.row} />
+          </Section>
+        ) : null}
 
         <Section title="Help">
           <Row label="Help and support" value="" onPress={() => void openPublikLink(supportUrl({ source: 'profile' }))} />

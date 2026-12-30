@@ -4,11 +4,12 @@ import { bmi, UNDERWEIGHT_BMI } from '@nutai/goals'
 import { OnboardingScreen } from '../../src/components/onboarding/Chrome'
 import { EditableValue, RulerPicker } from '../../src/components/onboarding/Controls'
 import { nextRoute, stepIndex, TOTAL_STEPS } from '../../src/onboarding/flow'
-import { inferredGoal, kgToLb, lbToKg, MAINTAIN_THRESHOLD_LB, setAnswer, useAnswers } from '../../src/onboarding/store'
+import { inferredGoal, MAINTAIN_THRESHOLD_LB, setAnswer, useAnswers } from '../../src/onboarding/store'
 import { useTheme } from '../../src/theme/ThemeProvider'
 import { radius, space, type } from '../../src/theme/tokens'
 import { SourcesLink } from '../../src/components/SourcesLink'
 import { UNDERWEIGHT_NOTE } from '../../src/health-sources'
+import { fromKg, lbToKg, toKg, weightRange, weightText, weightUnit } from '../../src/units'
 
 const GOAL_LABEL = { lose: 'Lose weight', maintain: 'Maintain', gain: 'Gain weight' } as const
 
@@ -22,10 +23,8 @@ export default function DesiredWeightScreen() {
   // something the user chooses by moving, not something we assumed for them.
   const kg = a.desiredWeightKg ?? currentKg
 
-  const imperial = a.units === 'imperial'
-  const shown = imperial ? kgToLb(kg) : kg
-  const min = imperial ? 60 : 30
-  const max = imperial ? 500 : 227
+  const shown = fromKg(kg, a.units)
+  const { min, max } = weightRange(a.units)
 
   // The non-blocking underweight note. It appears HERE, at goal-weight entry,
   // rather than after the plan is generated — telling someone their target is
@@ -37,7 +36,8 @@ export default function DesiredWeightScreen() {
   // Direction is DERIVED, and updates live as the ruler moves — pass the current
   // ruler value rather than the stored one so the label never lags a frame.
   const goal = inferredGoal({ weightKg: currentKg, desiredWeightKg: kg })
-  const deltaLb = Math.abs(kgToLb(kg) - kgToLb(currentKg))
+  const delta = weightText(Math.abs(kg - currentKg), a.units)
+  const near = a.units === 'metric' ? weightText(lbToKg(MAINTAIN_THRESHOLD_LB), 'metric') : `${MAINTAIN_THRESHOLD_LB} lbs`
 
   return (
     <OnboardingScreen
@@ -53,29 +53,30 @@ export default function DesiredWeightScreen() {
         <EditableValue
           label={GOAL_LABEL[goal]}
           value={shown}
-          unit={imperial ? 'lbs' : 'kg'}
+          unit={weightUnit(a.units)}
           min={min}
           max={max}
-          onCommit={(v) => setAnswer('desiredWeightKg', imperial ? lbToKg(v) : v)}
+          onCommit={(v) => setAnswer('desiredWeightKg', toKg(v, a.units))}
         />
       </View>
 
       <View style={{ marginTop: space.lg, marginHorizontal: -space.lg }}>
         <RulerPicker
+          key={a.units}
           width={width}
           min={min}
           max={max}
           step={0.1}
           value={Number(shown.toFixed(1))}
-          onChange={(v) => setAnswer('desiredWeightKg', imperial ? lbToKg(v) : v)}
+          onChange={(v) => setAnswer('desiredWeightKg', toKg(v, a.units))}
         />
       </View>
 
       <View style={{ alignItems: 'center', marginTop: space.lg }}>
         <Text style={[type.caption, { color: theme.textMuted, textAlign: 'center' }]}>
           {goal === 'maintain'
-            ? `Within ${MAINTAIN_THRESHOLD_LB} lbs of where you are — we'll set you up to maintain.`
-            : `${deltaLb.toFixed(1)} lbs to ${goal === 'gain' ? 'gain' : 'lose'}. We work the direction out from these two numbers.`}
+            ? `Within ${near} of where you are — we'll set you up to maintain.`
+            : `${delta} to ${goal === 'gain' ? 'gain' : 'lose'}. We work the direction out from these two numbers.`}
         </Text>
       </View>
 

@@ -4,6 +4,6 @@
     "modules": ["PublikLaunchModule"]
   },
   "android": {
-    "modules": ["expo.modules.publiklaunch.PublikLaunchModule"]
+    "modules": ["expo.modules.publiklaunch.PublikLaunchModule", "expo.modules.publiklaunch.PublikUpdateModule"]
   }
 }

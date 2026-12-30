@@ -1,7 +1,11 @@
 import { Stack } from 'expo-router'
 import { useEffect } from 'react'
 import { markFirstScreenReady } from '../../src/components/LaunchScreen'
+import { deviceUnits } from '../../src/device-units'
+import { startWithUnits } from '../../src/onboarding/store'
 import { useTheme } from '../../src/theme/ThemeProvider'
+
+startWithUnits(deviceUnits())
 
 export default function OnboardingLayout() {
   const theme = useTheme()

@@ -29,6 +29,8 @@ interface PublikLaunchNative {
   storefrontCountry?(): Promise<string | null> | string | null
   /** iOS: true on a simulator. Android: false. */
   isSimulator?(): boolean
+  /** false: this phone uses pounds and feet (its region, or its setting for the measurement system). */
+  usesMetric?(): boolean
   /** One line in the system log (NSLog, logcat), in every build. */
   logLine?(line: string): void
 }
@@ -67,6 +69,16 @@ export async function storefrontCountry(): Promise<string | null> {
 export function isSimulator(): boolean | null {
   try {
     const v = native?.isSimulator?.()
+    return typeof v === 'boolean' ? v : null
+  } catch {
+    return null
+  }
+}
+
+/** Does the phone use the metric system? null when it cannot be read (no module: Expo Go, unit tests). */
+export function usesMetric(): boolean | null {
+  try {
+    const v = native?.usesMetric?.()
     return typeof v === 'boolean' ? v : null
   } catch {
     return null

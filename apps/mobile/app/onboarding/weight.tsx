@@ -3,8 +3,9 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native'
 import { OnboardingScreen } from '../../src/components/onboarding/Chrome'
 import { EditableValue, RulerPicker, Segmented } from '../../src/components/onboarding/Controls'
 import { nextRoute, stepIndex, TOTAL_STEPS } from '../../src/onboarding/flow'
-import { kgToLb, lbToKg, setAnswer, useAnswers } from '../../src/onboarding/store'
+import { setAnswer, useAnswers } from '../../src/onboarding/store'
 import { space } from '../../src/theme/tokens'
+import { fromKg, toKg, WEIGHT_UNITS, weightRange, weightUnit } from '../../src/units'
 
 const DEFAULT_KG = 88.4 // ~194.9 lbs
 
@@ -13,10 +14,8 @@ export default function WeightScreen() {
   const a = useAnswers()
 
   const kg = a.weightKg ?? DEFAULT_KG
-  const imperial = a.units === 'imperial'
-  const shown = imperial ? kgToLb(kg) : kg
-  const min = imperial ? 60 : 30
-  const max = imperial ? 500 : 227
+  const shown = fromKg(kg, a.units)
+  const { min, max } = weightRange(a.units)
 
   return (
     <OnboardingScreen
@@ -31,10 +30,7 @@ export default function WeightScreen() {
     >
       <View style={{ alignItems: 'center' }}>
         <Segmented
-          options={[
-            { value: 'imperial', label: 'lbs' },
-            { value: 'metric', label: 'kg' },
-          ]}
+          options={WEIGHT_UNITS}
           value={a.units}
           // Switching units converts rather than resetting. Losing the entered
           // value on a unit toggle is a small betrayal that makes people
@@ -46,22 +42,23 @@ export default function WeightScreen() {
           <EditableValue
             label="Current weight"
             value={shown}
-            unit={imperial ? 'lbs' : 'kg'}
+            unit={weightUnit(a.units)}
             min={min}
             max={max}
-            onCommit={(v) => setAnswer('weightKg', imperial ? lbToKg(v) : v)}
+            onCommit={(v) => setAnswer('weightKg', toKg(v, a.units))}
           />
         </View>
       </View>
 
       <View style={{ marginTop: space.lg, marginHorizontal: -space.lg }}>
         <RulerPicker
+          key={a.units}
           width={width}
           min={min}
           max={max}
           step={0.1}
           value={Number(shown.toFixed(1))}
-          onChange={(v) => setAnswer('weightKg', imperial ? lbToKg(v) : v)}
+          onChange={(v) => setAnswer('weightKg', toKg(v, a.units))}
         />
       </View>
     </OnboardingScreen>

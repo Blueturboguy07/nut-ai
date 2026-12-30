@@ -137,6 +137,8 @@ export interface TargetInputs extends BodyInputs {
   goal: Goal
   /** Target rate in lb/week, unsigned. Direction comes from `goal`. */
   rateLbPerWeek: number
+  /** The words of the warnings say kg, not lb. The arithmetic is the same. */
+  metric?: boolean | undefined
   equation?: BmrEquation | undefined
 }
 
@@ -172,13 +174,13 @@ export function computeCalorieTarget(input: TargetInputs): CalorieTarget {
   const warnings: string[] = []
   if (dailyDelta > 1000) {
     warnings.push(
-      `A rate of ${input.rateLbPerWeek} lb/week implies a ${Math.round(dailyDelta)} kcal daily gap, which is more aggressive than is usually sustainable.`,
+      `A rate of ${input.metric ? `${(input.rateLbPerWeek / LB_PER_KG).toFixed(2)} kg` : `${input.rateLbPerWeek} lb`}/week implies a ${Math.round(dailyDelta)} kcal daily gap, which is more aggressive than is usually sustainable.`,
     )
   }
   const onePercentLb = input.weightKg * LB_PER_KG * 0.01
   if (input.rateLbPerWeek > onePercentLb) {
     warnings.push(
-      `That is faster than 1% of your bodyweight per week (${onePercentLb.toFixed(1)} lb).`,
+      `That is faster than 1% of your bodyweight per week (${input.metric ? `${(input.weightKg * 0.01).toFixed(1)} kg` : `${onePercentLb.toFixed(1)} lb`}).`,
     )
   }
 
@@ -339,6 +341,8 @@ export interface AdaptiveTdeeInput {
   trendSlopeLbPerWeek: number
   /** How many times the estimator has updated. Drives the decreasing gain. */
   updateCount: number
+  /** The explanation says kg, not lb. The arithmetic is the same. */
+  metric?: boolean | undefined
 }
 
 export interface AdaptiveTdeeResult {
@@ -369,6 +373,7 @@ export function updateAdaptiveTdee(input: AdaptiveTdeeInput): AdaptiveTdeeResult
   const gain = 1 / (input.updateCount + ADAPTIVE_GAIN_K)
   const newTdee = input.currentTdee + gain * (observedTdee - input.currentTdee)
 
+  const pace = Math.abs(input.trendSlopeLbPerWeek)
   const delta = newTdee - input.currentTdee
   const shouldSurface = Math.abs(delta) >= TARGET_CHANGE_THRESHOLD_KCAL
 
@@ -383,7 +388,7 @@ export function updateAdaptiveTdee(input: AdaptiveTdeeInput): AdaptiveTdeeResult
     observedTdee,
     newTdee,
     shouldSurface,
-    explanation: `Over the last few weeks you've been ${direction} at about ${Math.abs(input.trendSlopeLbPerWeek).toFixed(2)} lb/week while averaging ${Math.round(input.avgDailyIntakeKcal)} kcal a day.`,
+    explanation: `Over the last few weeks you've been ${direction} at about ${input.metric ? `${(pace / LB_PER_KG).toFixed(2)} kg` : `${pace.toFixed(2)} lb`}/week while averaging ${Math.round(input.avgDailyIntakeKcal)} kcal a day.`,
   }
 }
 

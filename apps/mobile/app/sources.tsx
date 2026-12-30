@@ -1,5 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
+import { useEffect, useState } from 'react'
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Icon } from '../src/components/Icon'
@@ -11,9 +12,12 @@ import {
   topicsInOrder,
   type HealthTopic,
 } from '../src/health-sources'
+import { unitSystem } from '../src/data/repo'
 import { APP_NAME } from '../src/inference/publik-copy'
+import { getAnswers } from '../src/onboarding/store'
 import { useTheme } from '../src/theme/ThemeProvider'
 import { radius, space, tap, type } from '../src/theme/tokens'
+import type { UnitSystem } from '../src/units'
 
 /**
  * Sources (App Store 1.4.1, Dec 2026): every health number and health
@@ -28,6 +32,11 @@ export default function SourcesScreen() {
   const params = useLocalSearchParams<{ for?: string }>()
   const screen = sourceScreenOf(params.for)
   const { first, rest } = topicsInOrder(screen)
+  // The set-up opens this page before it writes the choice.
+  const [units, setUnits] = useState<UnitSystem>(getAnswers().units)
+  useEffect(() => {
+    void unitSystem(getAnswers().units).then(setUnits)
+  }, [])
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
@@ -50,13 +59,13 @@ export default function SourcesScreen() {
           <>
             <Text style={[type.label, { color: theme.textMuted, marginTop: space.xl }]}>ON THE SCREEN YOU CAME FROM</Text>
             {first.map((t) => (
-              <TopicCard key={t.id} topic={t} />
+              <TopicCard key={t.id} topic={t} units={units} />
             ))}
             <Text style={[type.label, { color: theme.textMuted, marginTop: space.xl }]}>ALL OTHER SOURCES</Text>
           </>
         ) : null}
         {rest.map((t) => (
-          <TopicCard key={t.id} topic={t} />
+          <TopicCard key={t.id} topic={t} units={units} />
         ))}
 
         <View style={[styles.card, { backgroundColor: theme.uncertainBg }]}>
@@ -73,12 +82,12 @@ export default function SourcesScreen() {
   )
 }
 
-function TopicCard({ topic }: { topic: HealthTopic }) {
+function TopicCard({ topic, units }: { topic: HealthTopic; units: UnitSystem }) {
   const theme = useTheme()
   return (
     <View testID={`sources-topic-${topic.id}`} style={[styles.card, { backgroundColor: theme.bgSunken }]}>
       <Text style={[type.heading, { color: theme.text }]}>{topic.title}</Text>
-      <Text style={[type.body, { color: theme.textMuted, marginTop: space.xs, lineHeight: 22 }]}>{topic.statement}</Text>
+      <Text style={[type.body, { color: theme.textMuted, marginTop: space.xs, lineHeight: 22 }]}>{(units === 'metric' && topic.metric) || topic.statement}</Text>
       {topic.sources.map((id) => {
         const s = SOURCES[id]
         return (

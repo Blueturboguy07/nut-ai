@@ -58,6 +58,16 @@ public class PublikLaunchModule: Module {
       #endif
     }
 
+    // Every build: the measurement system of the phone. It follows the region, and the
+    // person can change it (Settings, General, Language & Region). The United Kingdom
+    // is metric here: this app has no stones.
+    Function("usesMetric") { () -> Bool in
+      if #available(iOS 16, *) {
+        return Locale.autoupdatingCurrent.measurementSystem != .us
+      }
+      return Locale.autoupdatingCurrent.usesMetricSystem
+    }
+
     // Every build: one line in the system log (the purchase-link rule at start;
     // CI reads it from the App Store build on a simulator). Never a secret.
     Function("logLine") { (line: String) in

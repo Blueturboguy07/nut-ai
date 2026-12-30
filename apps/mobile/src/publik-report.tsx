@@ -71,6 +71,8 @@ const views = new Set<() => void>()
 const set = (part: Partial<Report>) => { now = { ...now, ...part }; views.forEach(f => f()) }
 const listen = (f: () => void) => { views.add(f); return () => { views.delete(f) } }
 const useReport = () => useSyncExternalStore(listen, () => now, () => now)
+/** The page is open, or it holds a report that is not sent. */
+export const useReportOpen = () => { const r = useReport(); return r.open || r.state === 'sending' || !!r.text.trim() || r.pictures.length > 0 }
 
 /** The <ReportPage /> that are there. The page opens from the last one: iOS shows nothing over a screen that lies under another. */
 const places: object[] = [], last = () => places[places.length - 1]
