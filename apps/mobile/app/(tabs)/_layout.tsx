@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Icon, type IconName } from '../../src/components/Icon'
-import { ReportPage } from '../../src/publik-report'
+import { holdFeedbackStep, ReportPage } from '../../src/publik-report'
 import { startScan } from '../../src/scan/orchestrator'
 import { pickMealPhoto } from '../../src/scan/pick-photo'
 import { setPhase } from '../../src/scan/store'
@@ -102,7 +102,12 @@ export default function TabLayout() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Add"
-              onPress={() => setSheetOpen(true)}
+              // Home does not know this menu: its one-time step must not come over it, or over the photo picker.
+              onPressIn={holdFeedbackStep}
+              onPress={() => {
+                holdFeedbackStep()
+                setSheetOpen(true)
+              }}
               style={[styles.fab, { backgroundColor: theme.text }]}
             >
               <Icon name="plus" size={26} color={theme.bg} weight={2.2} />

@@ -27,7 +27,7 @@ import { markFirstScreenReady } from '../../src/components/LaunchScreen'
 import { StatusBarScrim } from '../../src/components/StatusBarScrim'
 import { SourcesLink } from '../../src/components/SourcesLink'
 import { APP_NAME } from '../../src/inference/publik-copy'
-import { BugButton } from '../../src/publik-report'
+import { BugButton, FeedbackStepOnce } from '../../src/publik-report'
 import { radius, space, tap, tapIcon, type } from '../../src/theme/tokens'
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -65,6 +65,14 @@ export default function Home() {
   const [entries, setEntries] = useState<DayEntry[]>([])
   const [round, setRound] = useState(0)
   const [offset, setOffset] = useState(0)
+  // Home is in front: only then the one-time step about bug reports may come.
+  const [inFront, setInFront] = useState(false)
+  useFocusEffect(
+    useCallback(() => {
+      setInFront(true)
+      return () => setInFront(false)
+    }, []),
+  )
 
   const selected = useMemo(() => Date.now() + offset * 86_400_000, [offset])
 
@@ -269,6 +277,8 @@ export default function Home() {
         </View>
       </ScrollView>
       <StatusBarScrim />
+      {/* One time for each install: where bug reports and ideas go. */}
+      <FeedbackStepOnce quiet={inFront} />
       <KeyboardDoneBar />
     </View>
   )

@@ -24,6 +24,17 @@ appId: com.nutai.app
     timeout: 120000
   optional: true
 
+# Home shows the one-time step about bug reports.
+- extendedWaitUntil:
+    visible: "Got It"
+    timeout: 15000
+  optional: true
+- runFlow:
+    when:
+      visible: "Got It"
+    commands:
+      - tapOn: "Got It"
+
 # Home: targets, the "Estimates, not medical advice." line and the Sources link.
 - takeScreenshot: 01-home
 - scrollUntilVisible:
