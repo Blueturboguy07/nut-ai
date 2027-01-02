@@ -24,6 +24,7 @@ import {
   TRUNCATED_CHARGED_MESSAGE,
   TRUNCATED_MESSAGE,
   maybeChargedTimeoutMessage,
+  publikFaultMessage,
 } from '../publik-copy'
 import {
   COMPANY,
@@ -242,7 +243,8 @@ function tooManyRequests(provider: ProviderId, body: string, headers?: Headers):
   return { ...busy, message: waitMessage(company, null, free) }
 }
 
-function classify(provider: ProviderId, status: number, body: string, headers?: Headers): ScanFailure {
+/** `who`: whose sentences. On the publik plan the dialect is OpenAI's, but the person has no OpenAI key. */
+function classify(who: ProviderId | 'publik', status: number, body: string, headers?: Headers): ScanFailure {
   // A publik envelope names its own state and its one link; it runs before
   // the status switch so a 402 keeps the link and a 401 keeps `reprovision`.
   const gateway = classifyGatewayError(status, body)
@@ -256,9 +258,10 @@ function classify(provider: ProviderId, status: number, body: string, headers?: 
   if (status === 404) {
     return { kind: 'model-unavailable', message: 'That model is not available on your account.', retryable: false, httpStatus: status }
   }
-  if (status === 429) return tooManyRequests(provider, body, headers)
-  if (status >= 500) {
-    return { kind: 'error-retryable', message: companyFaultMessage(COMPANY[provider], status), retryable: true, httpStatus: status }
+  if (status === 429 && who !== 'publik') return tooManyRequests(who, body, headers)
+  if (status === 429 || status >= 500) {
+    const message = who === 'publik' ? publikFaultMessage(status) : companyFaultMessage(COMPANY[who], status)
+    return { kind: 'error-retryable', message, retryable: true, httpStatus: status }
   }
   if (/refus|safety|policy/i.test(body)) {
     return { kind: 'content-refusal', message: 'The provider declined to analyze this image.', retryable: false, httpStatus: status }
@@ -367,7 +370,7 @@ export async function runScan(req: ScanRequest, fetchImpl: typeof fetch = fetch)
     )
 
     const text = await deadline.within(res.text())
-    if (!res.ok) return { ok: false, error: classify(req.provider, res.status, text, res.headers) }
+    if (!res.ok) return { ok: false, error: classify(publik ? 'publik' : req.provider, res.status, text, res.headers) }
 
     let json: unknown
     try {
@@ -504,7 +507,7 @@ async function postVisionJson(
       }),
     )
     const text = await deadline.within(res.text())
-    if (!res.ok) return { ok: false, error: classify(provider, res.status, text, res.headers) }
+    if (!res.ok) return { ok: false, error: classify(isPublikUrl(built.url) ? 'publik' : provider, res.status, text, res.headers) }
     const m = metered(res)
 
     let j: Record<string, any>
@@ -595,7 +598,7 @@ export async function runWebLookup(
       }),
     )
     const text = await deadline.within(res.text())
-    if (!res.ok) return { ok: false, error: classify(provider, res.status, text, res.headers) }
+    if (!res.ok) return { ok: false, error: classify(input.baseUrl != null ? 'publik' : provider, res.status, text, res.headers) }
     const m = metered(res)
 
     let j: Record<string, any>

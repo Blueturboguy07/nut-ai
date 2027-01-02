@@ -173,6 +173,12 @@ export function maybeChargedTimeoutMessage(seconds: number): string {
 export const MAYBE_CHARGED_DROPPED_MESSAGE =
   'No answer came back from publik API. Check the connection on this phone. If the phone was online during the scan, it may still count toward your plan.'
 
+/** A 5xx or a 429 on the publik plan that the gateway does not name: the person has no vendor key, so no vendor in the sentence. */
+export const publikFaultMessage = (status: number): string =>
+  status === 429
+    ? 'publik API has too many requests right now. Wait a moment, then try again.'
+    : `publik API had a fault on its side (${status}). It is not your phone. Wait a moment, then try again.`
+
 /** `finish_reason: "length"`: the model hit its output cap mid-JSON. Counted, unusable. */
 export const TRUNCATED_CHARGED_MESSAGE =
   'The answer was cut short before the end, so there is nothing to show. This scan still counts toward your plan. Try a photo with fewer items.'

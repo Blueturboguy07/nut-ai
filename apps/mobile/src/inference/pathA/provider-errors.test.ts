@@ -357,6 +357,20 @@ describe('too many requests (429) with the own key: whose side, how long, what t
   })
 })
 
+describe('the same faults on the publik plan', () => {
+  const PUBLIK = { ...REQ('openai'), baseUrl: 'https://publikhq.com/api/v1' }
+  it.each([
+    [502, '{"error":{"type":"upstream_error","message":"The model provider failed to answer."}}'],
+    [504, '<html>FUNCTION_INVOCATION_TIMEOUT</html>'],
+    [429, '<html>Too Many Requests</html>'],
+  ])('%i names publik: the person has no OpenAI key', async (status, body) => {
+    const r = await runScan(PUBLIK, scripted([{ status, body }]).impl)
+    expect(r).toMatchObject({ ok: false, error: { kind: 'error-retryable', retryable: true, httpStatus: status } })
+    expect(!r.ok && r.error.message).toMatch(/^publik /)
+    expect(!r.ok && r.error.message).not.toMatch(/OpenAI|your key/i)
+  })
+})
+
 it('reads an answer of Google that comes in several parts, without its thoughts', async () => {
   const body = JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Let me look', thought: true }, { text: '{"is_' }, { text: 'food":true}' }] } }] })
   expect(await runScan(REQ('google'), scripted([{ status: 200, body }]).impl)).toMatchObject({ ok: true, value: { raw: { is_food: true } } })
