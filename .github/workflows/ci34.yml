@@ -1,0 +1,104 @@
+# A TEST BRANCH ONLY (ci/slow-photo-check), never merged. Nut AI 0.1.15 and 0.1.16 against a made-up Google server.
+name: slow photo check
+on:
+  push:
+    branches: [ci/slow-photo-check]
+permissions:
+  contents: read
+env:
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+  MAESTRO_CLI_NO_ANALYTICS: '1'
+  PUBLIK_TEST_HOOKS: '1'
+  EXPO_PUBLIC_PUBLIK_TEST_HOOKS: '1'
+  EXPO_PUBLIC_APP_STORE_BUILD: '0'
+  EXPO_PUBLIC_PUBLIK_GATE_MODE: optional
+  PUBLIK_APP_TOKEN: pat_made_up_for_a_test_1
+  BASE: d3f0c438b55e6de57c88da1b30b72c291773a52d
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - uses: actions/cache@v4
+        id: db
+        with:
+          path: apps/mobile/assets/nutrition.db
+          key: nutrition-db-v1-${{ hashFiles('tools/nutrition-data/src/**', 'packages/db-adapter/src/schema.ts') }}
+      - if: steps.db.outputs.cache-hit != 'true'
+        run: npm run data:build
+      - run: npx vitest run apps/mobile packages
+      - if: always()
+        run: rm -f apps/mobile/src/ci-case.ts && npm --prefix apps/mobile run typecheck
+      - if: always()
+        run: npx tsc --noEmit -p packages/prompt || true
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      APP_BUILD_NUMBER: '116'
+    steps:
+      - run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/.ghcup
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - uses: actions/cache@v4
+        id: db
+        with:
+          path: apps/mobile/assets/nutrition.db
+          key: nutrition-db-v1-${{ hashFiles('tools/nutrition-data/src/**', 'packages/db-adapter/src/schema.ts') }}
+      - if: steps.db.outputs.cache-hit != 'true'
+        run: npm run data:build
+      - name: Build 0.1.16 and 0.1.15 with the same test hook
+        run: |
+          bash ci34/hook.sh
+          cd apps/mobile
+          npx expo prebuild --platform android --clean --no-install
+          M=android/app/src/main/AndroidManifest.xml
+          grep -q 'usesCleartextTraffic' "$M" || sed -i 's/<application /<application android:usesCleartextTraffic="true" /' "$M"
+          printf '\norg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g\n' >> android/gradle.properties
+          cd android
+          ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/new.apk"
+          cd "$GITHUB_WORKSPACE"
+          git fetch -q --depth 1 origin $BASE && git checkout -q FETCH_HEAD -- apps/mobile/app apps/mobile/src packages/prompt/src
+          bash ci34/hook.sh
+          cd apps/mobile/android
+          ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/old.apk"
+          ./gradlew --stop
+          for v in new old; do unzip -p "$RUNNER_TEMP/$v.apk" assets/index.android.bundle | sha256sum; done
+      - name: Photos and Maestro
+        run: |
+          pip install pillow
+          python3 ci34/photos.py "$RUNNER_TEMP/photos"
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disk-size: 6G
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash ci34/check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-pictures
+          path: ${{ runner.temp }}/out
+          retention-days: 3
