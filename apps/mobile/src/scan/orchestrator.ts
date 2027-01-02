@@ -22,12 +22,15 @@ import {
 import { recomputeAfterEdit, runPipeline, validatePayload, type ScanResult } from '@nutai/pipeline'
 import { openNutritionDb } from '../db/expo-adapter'
 import { loadFoodDb } from '../db/portions'
-import { runLabelScan, runReceiptScan, runScanWithFallback, runWebLookup, type ScanFailure } from '../inference/pathA/client'
+import { startDeadline } from '../inference/deadline'
+import { COMPANY, stoppedMessage } from '../inference/own-key-copy'
+import { runLabelScan, runReceiptScan, runScanWithFallback, runWebLookup, scanTimeoutMs, VISION_TIMEOUT_MS, type ScanFailure } from '../inference/pathA/client'
 import { connectPublik, notePublikWallet, publikAvailable } from '../inference/publik'
 import { DISCONNECTED_MESSAGE, OWN_KEY_HINT, provisionFailureMessage } from '../inference/publik-copy'
 import { baseUrlOf, lookupOptionsOf, resolveInference, type ResolveFailure, type Resolved } from '../inference/resolve'
+import { MEAL_SHORT_SIDE, PRINT_SHORT_SIDE, sizeToSend } from './photo-size'
 import { afterModelCall, FOOD_DB_FAILED_MESSAGE, foundNoFood, noFoodMessage, unreadableMessage, type MealInput } from './scan-outcome'
-import { applyWebOption, getPhase, setPhase, setWebLookup } from './store'
+import { applyWebOption, getPhase, setPhase, setWebLookup, type ScanPhase } from './store'
 
 /**
  * The scan orchestrator — capture in, ready-to-review meal out.
@@ -57,6 +60,79 @@ const EMPTY_PRIORS: PersonalPriors = { get: () => null, containers: new Map() }
 type MealSource = { kind: 'photo'; photoUri: string; base64: string } | { kind: 'text'; photoUri: ''; description: string }
 let lastCapture: MealSource | null = null
 
+/**
+ * One scan at a time owns the result screen. A scan that the person left
+ * (Close, back, Stop, a new photo) may still get its answer or its failure
+ * minutes later, and that replaced the result of the next photo.
+ */
+interface Run {
+  show: (phase: ScanPhase) => void
+  /** Aborted when nobody waits for this scan any more. */
+  signal: AbortSignal
+  /** The same photo again, for "Try again". Null while there is nothing to send. */
+  again: (() => Promise<void>) | null
+  /** publik runs and counts a call to its end: the app does not cut it, and says so. */
+  metered: boolean
+}
+let current: { run: Run; controller: AbortController } | null = null
+
+function newRun(): Run {
+  current?.controller.abort()
+  const controller = new AbortController()
+  const run: Run = {
+    show: (phase) => {
+      if (current?.run === run) setPhase(phase)
+    },
+    signal: controller.signal,
+    again: null,
+    metered: false,
+  }
+  current = { run, controller }
+  return run
+}
+
+/** The result screen closed. A scan that still runs has no place for its answer. */
+export function leaveScan(): void {
+  const { kind } = getPhase()
+  if (kind !== 'analyzing' && kind !== 'captured') return
+  current?.controller.abort()
+  current = null
+  setPhase({ kind: 'idle' })
+}
+
+/** "Stop": no more wait, and the photo stays for "Try again". */
+export function stopScan(): void {
+  const phase = getPhase()
+  if (phase.kind !== 'analyzing' || !current) return
+  const { again, metered } = current.run
+  const stopped = newRun()
+  stopped.again = again
+  stopped.show({ kind: 'failed', photoUri: phase.photoUri, message: stoppedMessage(metered, phase.photoUri !== ''), canRetry: again != null, failureKind: 'stopped' })
+}
+
+/** The company that the app waits for, and for how long at most. */
+function waitFor(r: Resolved, limitMs: number): { company: string; since: number; limitS: number } {
+  return { company: r.metered ? 'publik' : COMPANY[r.dialect], since: Date.now(), limitS: Math.round(limitMs / 1000) }
+}
+
+/** publik: the call runs to its end, so the plan state after it is still read. */
+const stopOf = (run: Run, r: Resolved): { stop?: AbortSignal } => (r.metered ? {} : { stop: run.signal })
+
+/** What a failed call shows. "Try again" is the person's own choice, so it is there after a timeout too. */
+function failedPhase(photoUri: string, err: ScanFailure | undefined, message: string, r: Resolved): ScanPhase {
+  return {
+    kind: 'failed',
+    photoUri,
+    message,
+    // With an own key the limit is for one model: the person can change the model and send the photo again.
+    canRetry: err != null && (err.retryable || err.kind === 'timeout-ambiguous' || (!r.metered && err.kind === 'quota-exhausted')),
+    ...(err ? { failureKind: err.kind } : {}),
+    ...(err?.action ? { action: err.action } : {}),
+    ...(err?.retryAfterS ? { retryAt: Date.now() + err.retryAfterS * 1000 } : {}),
+    ownKey: !r.metered,
+  }
+}
+
 function wireSchemaFor(provider: ProviderId): Record<string, unknown> {
   if (provider === 'anthropic') return anthropicWireSchema(VISION_WIRE_SCHEMA)
   if (provider === 'openai') return openAiWireSchema(VISION_WIRE_SCHEMA)
@@ -65,19 +141,35 @@ function wireSchemaFor(provider: ProviderId): Record<string, unknown> {
 
 /**
  * Inline base64 stays under 1 MB: publik API asks for it, and no vendor
- * needs more for a 1024-px meal photo. A 1024-px JPEG at q0.8 is ~200–600 KB;
+ * needs more for a meal photo. A 768 x 1024 JPEG at q0.8 is ~50-150 KB;
  * the steps below only run on an unusually busy frame.
  */
 const MAX_INLINE_BASE64_BYTES = 1_000_000
 const JPEG_QUALITY_STEPS = [0.8, 0.6, 0.45] as const
 
-async function preprocess(photoUri: string): Promise<string> {
+/** Longer than a slow phone needs for a 50-megapixel photo. After it, the screen says that the photo cannot be read. */
+const PREPARE_LIMIT_MS = 45_000
+
+/** A promise of the phone itself (a photo, the food database) that must not wait without an end. */
+async function atMost<T>(ms: number, work: Promise<T>): Promise<T> {
+  const deadline = startDeadline(ms)
+  try {
+    return await deadline.within(work)
+  } finally {
+    deadline.clear()
+  }
+}
+
+const preprocess = (photoUri: string, shortSide: number): Promise<string> => atMost(PREPARE_LIMIT_MS, smallJpeg(photoUri, shortSide))
+
+async function smallJpeg(photoUri: string, shortSide: number): Promise<string> {
+  const ctx = ImageManipulator.ImageManipulator.manipulate(photoUri)
+  const full = await ctx.renderAsync()
+  const size = sizeToSend(full.width, full.height, shortSide)
+  // Resize BEFORE encoding — the order is what bounds memory, not the format.
+  const image = size ? await ctx.resize(size).renderAsync() : full
   let base64: string | null = null
   for (const compress of JPEG_QUALITY_STEPS) {
-    const ctx = ImageManipulator.ImageManipulator.manipulate(photoUri)
-    // Resize BEFORE encoding — the order is what bounds memory, not the format.
-    ctx.resize({ width: 1024 })
-    const image = await ctx.renderAsync()
     const saved = await image.saveAsync({
       compress,
       format: ImageManipulator.SaveFormat.JPEG,
@@ -142,13 +234,14 @@ async function maybeReprovision(err: ScanFailure | undefined, r: Resolved): Prom
 }
 
 export async function startScan(photoUri: string): Promise<void> {
-  setPhase({ kind: 'analyzing', photoUri, stage: 'preparing' })
+  const run = newRun()
+  run.show({ kind: 'analyzing', photoUri, stage: 'preparing' })
 
   let base64: string
   try {
-    base64 = await preprocess(photoUri)
+    base64 = await preprocess(photoUri, MEAL_SHORT_SIDE)
   } catch {
-    setPhase({
+    run.show({
       kind: 'failed',
       photoUri,
       message: 'Could not read the photo. Try taking it again.',
@@ -157,8 +250,10 @@ export async function startScan(photoUri: string): Promise<void> {
     return
   }
 
-  lastCapture = { kind: 'photo', photoUri, base64 }
-  await analyze(lastCapture)
+  if (run.signal.aborted) return
+  const source: MealSource = { kind: 'photo', photoUri, base64 }
+  lastCapture = source
+  await analyze(run, source)
 }
 
 /**
@@ -170,15 +265,14 @@ export async function startScan(photoUri: string): Promise<void> {
 export async function startDescribedMeal(description: string): Promise<void> {
   const text = description.trim()
   if (!text) return
-  lastCapture = { kind: 'text', photoUri: '', description: text }
-  setPhase({ kind: 'analyzing', photoUri: '', stage: 'identifying' })
-  await analyze(lastCapture)
+  const source: MealSource = { kind: 'text', photoUri: '', description: text }
+  lastCapture = source
+  await analyze(newRun(), source)
 }
 
+/** "Try again": the same photo in the same mode (a meal, a label or a receipt), or the same words. */
 export async function retryScan(): Promise<void> {
-  if (!lastCapture) return
-  setPhase({ kind: 'analyzing', photoUri: lastCapture.photoUri, stage: 'identifying' })
-  await analyze(lastCapture)
+  await current?.run.again?.()
 }
 
 interface AnalyzeOpts {
@@ -190,19 +284,28 @@ interface AnalyzeOpts {
   keepFraction?: number
   /** The one automatic retry with the stricter format (scan-outcome.ts). */
   strict?: boolean
+  /** When the wait for the AI began: the automatic retry shares the one limit. */
+  since?: number
 }
 
-async function analyze(source: MealSource, opts: AnalyzeOpts = {}): Promise<void> {
+async function analyze(run: Run, source: MealSource, opts: AnalyzeOpts = {}): Promise<void> {
   const photoUri = source.photoUri
+  run.again = () => analyze(newRun(), source, { ...opts, strict: false, since: undefined })
+  run.show({ kind: 'analyzing', photoUri, stage: 'identifying' })
   const input: MealInput = source.kind
   const resolved = await resolveInference()
   if (!resolved.ok) {
-    setPhase({ kind: 'failed', photoUri, canRetry: false, ...resolveFailureCopy(resolved.error, source.kind === 'text' ? 'describe' : 'scan') })
+    run.show({ kind: 'failed', photoUri, canRetry: false, ...resolveFailureCopy(resolved.error, source.kind === 'text' ? 'describe' : 'scan') })
     return
   }
   const r = resolved.value
+  if (run.signal.aborted) return
+  run.metered = r.metered
 
-  setPhase({ kind: 'analyzing', photoUri, stage: 'identifying' })
+  const limitMs = scanTimeoutMs(r.metered)
+  const since = opts.since ?? Date.now()
+  const spentMs = Date.now() - since
+  run.show({ kind: 'analyzing', photoUri, stage: 'identifying', waiting: { ...waitFor(r, limitMs), since } })
   const context = [
     source.kind === 'text' ? describedMealBlock(source.description) : '',
     opts.fixBlock ?? '',
@@ -216,15 +319,20 @@ async function analyze(source: MealSource, opts: AnalyzeOpts = {}): Promise<void
     imagesBase64: source.kind === 'photo' ? [source.base64] : [],
     localSignalsBlock: context,
     jsonSchema: wireSchemaFor(r.dialect),
+    timeoutMs: limitMs - spentMs,
+    ...stopOf(run, r),
   })
 
   if (outcome.ok && outcome.value.wallet) void notePublikWallet(outcome.value.wallet)
+  // Nobody waits for this scan any more: no second call for it.
+  if (run.signal.aborted) return
   const payloadValid = outcome.ok && validatePayload(outcome.value.raw) != null
   const next = afterModelCall({
     callOk: outcome.ok,
     failureKind: outcome.ok ? undefined : outcome.error.kind,
     payloadValid,
-    strict: opts.strict === true,
+    // A second call as slow as the first one would pass the limit: then there is no time for it.
+    strict: opts.strict === true || (Date.now() - since) * 2 > limitMs,
   })
 
   if (next === 'retry-strict') {
@@ -236,56 +344,37 @@ async function analyze(source: MealSource, opts: AnalyzeOpts = {}): Promise<void
           costUsd: outcome.value.costUsd + (opts.priorMeta?.costUsd ?? 0),
         }
       : (opts.priorMeta ?? null)
-    return analyze(source, { ...opts, strict: true, priorMeta: spent })
+    return analyze(run, source, { ...opts, strict: true, priorMeta: spent, since })
   }
   if (next === 'unreadable') {
-    setPhase({ kind: 'failed', photoUri, message: unreadableMessage(input), canRetry: true, failureKind: 'schema-violation' })
+    run.show({ kind: 'failed', photoUri, message: unreadableMessage(input), canRetry: true, failureKind: 'schema-violation' })
     return
   }
   if (!outcome.ok) {
     const re = await maybeReprovision(outcome.error, r)
-    if (re.again) return analyze(source, opts)
-    setPhase({
-      kind: 'failed',
-      photoUri,
-      message: re.message ?? failureMessage(outcome.error, r),
-      canRetry: outcome.error.retryable,
-      failureKind: outcome.error.kind,
-      ...(outcome.error.action ? { action: outcome.error.action } : {}),
-    })
+    if (re.again) return analyze(run, source, opts)
+    run.show(failedPhase(photoUri, outcome.error, re.message ?? failureMessage(outcome.error, r), r))
     return
   }
 
-  setPhase({ kind: 'analyzing', photoUri, stage: 'matching' })
+  run.show({ kind: 'analyzing', photoUri, stage: 'matching' })
 
   // The answer is valid here; only the food database can fail now, and that
   // is not the model's fault.
   let result: ScanResult | null = null
   try {
-    const nutritionDb = await openNutritionDb()
-    const foodDb = await loadFoodDb(nutritionDb)
-    result = await runPipeline(
-      outcome.value.raw,
-      {
-        db: nutritionDb,
-        priors: EMPTY_PRIORS,
-        baselines: SEEDED_BASELINES,
-        path: 'cloud',
-        now: Date.now(),
-      },
-      foodDb,
-    )
+    result = await atMost(MATCH_LIMIT_MS, matchFoods(outcome.value.raw))
   } catch {
     result = null
   }
 
   if (!result) {
-    setPhase({ kind: 'failed', photoUri, message: FOOD_DB_FAILED_MESSAGE, canRetry: true })
+    run.show({ kind: 'failed', photoUri, message: FOOD_DB_FAILED_MESSAGE, canRetry: true })
     return
   }
 
   if (foundNoFood({ isFood: result.isFood, itemCount: result.items.length })) {
-    setPhase({ kind: 'failed', photoUri, message: noFoodMessage(input), canRetry: false })
+    run.show({ kind: 'failed', photoUri, message: noFoodMessage(input), canRetry: false })
     return
   }
 
@@ -295,7 +384,7 @@ async function analyze(source: MealSource, opts: AnalyzeOpts = {}): Promise<void
     result = { ...result, totals: re.totals, mealBand: re.mealBand }
   }
 
-  setPhase({
+  run.show({
     kind: 'ready',
     photoUri: photoUri || null,
     result,
@@ -312,7 +401,25 @@ async function analyze(source: MealSource, opts: AnalyzeOpts = {}): Promise<void
   })
 
   // Fire-and-forget: refinement upgrades rows underneath the review screen.
-  void refineMisses(result, outcome.value.raw, r)
+  if (!run.signal.aborted) void refineMisses(result, outcome.value.raw, r)
+}
+
+const MATCH_LIMIT_MS = 30_000
+
+async function matchFoods(raw: unknown): Promise<ScanResult | null> {
+  const nutritionDb = await openNutritionDb()
+  const foodDb = await loadFoodDb(nutritionDb)
+  return runPipeline(
+    raw,
+    {
+      db: nutritionDb,
+      priors: EMPTY_PRIORS,
+      baselines: SEEDED_BASELINES,
+      path: 'cloud',
+      now: Date.now(),
+    },
+    foodDb,
+  )
 }
 
 /** How many corpus misses we will pay to look up per scan. */
@@ -403,8 +510,7 @@ export async function fixScan(note: string): Promise<void> {
   const keepFraction = phase.result.meal.portionEatenFraction
   const priorMeta = phase.meta
 
-  setPhase({ kind: 'analyzing', photoUri: lastCapture.photoUri, stage: 'identifying' })
-  await analyze(lastCapture, { fixBlock, priorMeta, keepFraction })
+  await analyze(newRun(), lastCapture, { fixBlock, priorMeta, keepFraction })
 }
 
 // ---------------------------------------------------------------------------
@@ -417,6 +523,7 @@ export async function fixScan(note: string): Promise<void> {
  * serving IS the portion, and the only remaining uncertainty is label rounding.
  */
 function readyFromRows(
+  run: Run,
   rows: IngredientRow[],
   photoUri: string | null,
   engineId: string,
@@ -461,7 +568,7 @@ function readyFromRows(
     clampFlags: [],
     zeroHitCount: 0,
   }
-  setPhase({ kind: 'ready', photoUri, result, bands, meta: null, webLookups })
+  run.show({ kind: 'ready', photoUri, result, bands, meta: null, webLookups })
 }
 
 interface BarcodeFoodRow {
@@ -483,7 +590,8 @@ interface BarcodeFoodRow {
  * label scanner when it does not.
  */
 export async function startBarcodeScan(gtin: string): Promise<void> {
-  setPhase({ kind: 'analyzing', photoUri: '', stage: 'matching' })
+  const run = newRun()
+  run.show({ kind: 'analyzing', photoUri: '', stage: 'matching' })
 
   let food: BarcodeFoodRow | null = null
   try {
@@ -500,6 +608,7 @@ export async function startBarcodeScan(gtin: string): Promise<void> {
   if (food && food.energy_kcal != null) {
     const grams = food.serving_size_g ?? 100
     readyFromRows(
+      run,
       [
         {
           id: `row_${Date.now()}`,
@@ -532,7 +641,7 @@ export async function startBarcodeScan(gtin: string): Promise<void> {
   // Not in the corpus. One web search, if we have the means.
   const resolved = await resolveInference()
   if (!resolved.ok) {
-    setPhase({
+    run.show({
       kind: 'failed',
       photoUri: '',
       message: 'This barcode is not in the bundled database. Search the food database by name, or add an AI provider in Profile → AI provider: then the app can look the barcode up or read the printed label.',
@@ -551,7 +660,7 @@ export async function startBarcodeScan(gtin: string): Promise<void> {
   const parsed = lookup.ok ? WebLookupResultZ.safeParse(lookup.raw) : null
   const opt = parsed?.success && parsed.data.found ? parsed.data.options[0] : undefined
   if (!opt) {
-    setPhase({
+    run.show({
       kind: 'failed',
       photoUri: '',
       message: 'Could not find this barcode in the database or online. Try the Food label mode — it reads the printed panel directly.',
@@ -563,6 +672,7 @@ export async function startBarcodeScan(gtin: string): Promise<void> {
   const grams = opt.serving_g ?? 100
   const per100 = grams > 0 ? 100 / grams : 0
   readyFromRows(
+    run,
     [
       {
         id: `row_${Date.now()}`,
@@ -599,44 +709,47 @@ export async function startBarcodeScan(gtin: string): Promise<void> {
  * the one place the app promises exactness.
  */
 export async function startLabelScan(photoUri: string): Promise<void> {
-  setPhase({ kind: 'analyzing', photoUri, stage: 'preparing' })
+  const run = newRun()
+  run.show({ kind: 'analyzing', photoUri, stage: 'preparing' })
 
   let base64: string
   try {
-    base64 = await preprocess(photoUri)
+    base64 = await preprocess(photoUri, PRINT_SHORT_SIDE)
   } catch {
-    setPhase({ kind: 'failed', photoUri, message: 'Could not read the photo. Try taking it again.', canRetry: false })
+    run.show({ kind: 'failed', photoUri, message: 'Could not read the photo. Try taking it again.', canRetry: false })
     return
   }
+  if (run.signal.aborted) return
   lastCapture = { kind: 'photo', photoUri, base64 }
+  await readLabel(run, photoUri, base64)
+}
 
+async function readLabel(run: Run, photoUri: string, base64: string): Promise<void> {
+  run.again = () => readLabel(newRun(), photoUri, base64)
+  run.show({ kind: 'analyzing', photoUri, stage: 'identifying' })
   const resolved = await resolveInference()
   if (!resolved.ok) {
-    setPhase({ kind: 'failed', photoUri, canRetry: false, ...resolveFailureCopy(resolved.error, 'label') })
+    run.show({ kind: 'failed', photoUri, canRetry: false, ...resolveFailureCopy(resolved.error, 'label') })
     return
   }
   const r = resolved.value
-  setPhase({ kind: 'analyzing', photoUri, stage: 'identifying' })
+  if (run.signal.aborted) return
+  run.metered = r.metered
+  run.show({ kind: 'analyzing', photoUri, stage: 'identifying', waiting: waitFor(r, VISION_TIMEOUT_MS) })
 
-  const outcome = await runLabelScan(r.dialect, { model: r.model, imageBase64: base64, ...baseUrlOf(r) }, r.credential)
+  const outcome = await runLabelScan(r.dialect, { model: r.model, imageBase64: base64, ...baseUrlOf(r), ...stopOf(run, r) }, r.credential)
   if (outcome.wallet) void notePublikWallet(outcome.wallet)
+  if (run.signal.aborted) return
   if (!outcome.ok) {
     const re = await maybeReprovision(outcome.error, r)
-    if (re.again) return startLabelScan(photoUri)
-    setPhase({
-      kind: 'failed',
-      photoUri,
-      message: re.message ?? (outcome.error ? failureMessage(outcome.error, r) : 'The label could not be read.'),
-      canRetry: outcome.error?.retryable ?? false,
-      failureKind: outcome.error?.kind,
-      ...(outcome.error?.action ? { action: outcome.error.action } : {}),
-    })
+    if (re.again) return readLabel(run, photoUri, base64)
+    run.show(failedPhase(photoUri, outcome.error, re.message ?? (outcome.error ? failureMessage(outcome.error, r) : 'The label could not be read.'), r))
     return
   }
 
   const parsed = LabelPayloadZ.safeParse(outcome.raw)
   if (!parsed.success || parsed.data.per_serving.calories_kcal <= 0) {
-    setPhase({
+    run.show({
       kind: 'failed',
       photoUri,
       message: 'That does not look like a legible nutrition label. Get the whole panel in frame, flat and well lit.',
@@ -645,7 +758,7 @@ export async function startLabelScan(photoUri: string): Promise<void> {
     return
   }
   if (parsed.data.serving_g == null) {
-    setPhase({
+    run.show({
       kind: 'failed',
       photoUri,
       message: 'The label was read, but it prints no gram weight for the serving — without it the numbers cannot be scaled honestly. Include the serving-size line in the photo if it has one.',
@@ -659,6 +772,7 @@ export async function startLabelScan(photoUri: string): Promise<void> {
   const per100 = 100 / grams
   const p = label.per_serving
   readyFromRows(
+    run,
     [
       {
         id: `row_${Date.now()}`,
@@ -698,44 +812,47 @@ export async function startLabelScan(photoUri: string): Promise<void> {
 const MAX_RECEIPT_ITEMS = 8
 
 export async function startReceiptScan(photoUri: string): Promise<void> {
-  setPhase({ kind: 'analyzing', photoUri, stage: 'preparing' })
+  const run = newRun()
+  run.show({ kind: 'analyzing', photoUri, stage: 'preparing' })
 
   let base64: string
   try {
-    base64 = await preprocess(photoUri)
+    base64 = await preprocess(photoUri, PRINT_SHORT_SIDE)
   } catch {
-    setPhase({ kind: 'failed', photoUri, message: 'Could not read the photo. Try taking it again.', canRetry: false })
+    run.show({ kind: 'failed', photoUri, message: 'Could not read the photo. Try taking it again.', canRetry: false })
     return
   }
+  if (run.signal.aborted) return
   lastCapture = { kind: 'photo', photoUri, base64 }
+  await readReceipt(run, photoUri, base64)
+}
 
+async function readReceipt(run: Run, photoUri: string, base64: string): Promise<void> {
+  run.again = () => readReceipt(newRun(), photoUri, base64)
+  run.show({ kind: 'analyzing', photoUri, stage: 'identifying' })
   const resolved = await resolveInference()
   if (!resolved.ok) {
-    setPhase({ kind: 'failed', photoUri, canRetry: false, ...resolveFailureCopy(resolved.error, 'receipt') })
+    run.show({ kind: 'failed', photoUri, canRetry: false, ...resolveFailureCopy(resolved.error, 'receipt') })
     return
   }
   const r = resolved.value
 
-  setPhase({ kind: 'analyzing', photoUri, stage: 'identifying' })
-  const outcome = await runReceiptScan(r.dialect, { model: r.model, imageBase64: base64, ...baseUrlOf(r) }, r.credential)
+  if (run.signal.aborted) return
+  run.metered = r.metered
+  run.show({ kind: 'analyzing', photoUri, stage: 'identifying', waiting: waitFor(r, VISION_TIMEOUT_MS) })
+  const outcome = await runReceiptScan(r.dialect, { model: r.model, imageBase64: base64, ...baseUrlOf(r), ...stopOf(run, r) }, r.credential)
   if (outcome.wallet) void notePublikWallet(outcome.wallet)
+  if (run.signal.aborted) return
   if (!outcome.ok) {
     const re = await maybeReprovision(outcome.error, r)
-    if (re.again) return startReceiptScan(photoUri)
-    setPhase({
-      kind: 'failed',
-      photoUri,
-      message: re.message ?? (outcome.error ? failureMessage(outcome.error, r) : 'The receipt could not be read.'),
-      canRetry: outcome.error?.retryable ?? false,
-      failureKind: outcome.error?.kind,
-      ...(outcome.error?.action ? { action: outcome.error.action } : {}),
-    })
+    if (re.again) return readReceipt(run, photoUri, base64)
+    run.show(failedPhase(photoUri, outcome.error, re.message ?? (outcome.error ? failureMessage(outcome.error, r) : 'The receipt could not be read.'), r))
     return
   }
 
   const receipt = ReceiptPayloadZ.safeParse(outcome.raw)
   if (!receipt.success || receipt.data.items.length === 0) {
-    setPhase({
+    run.show({
       kind: 'failed',
       photoUri,
       message: 'No food lines found on that receipt. Get the itemized part flat and in focus.',
@@ -744,7 +861,7 @@ export async function startReceiptScan(photoUri: string): Promise<void> {
     return
   }
 
-  setPhase({ kind: 'analyzing', photoUri, stage: 'matching' })
+  run.show({ kind: 'analyzing', photoUri, stage: 'matching' })
   const merchant = receipt.data.merchant
   const items = receipt.data.items.slice(0, MAX_RECEIPT_ITEMS)
 
@@ -803,7 +920,7 @@ export async function startReceiptScan(photoUri: string): Promise<void> {
   }
 
   if (rows.length === 0) {
-    setPhase({
+    run.show({
       kind: 'failed',
       photoUri,
       message: `Read the receipt but could not find nutrition for: ${unresolved.join(', ')}. Add them by search instead.`,
@@ -812,7 +929,7 @@ export async function startReceiptScan(photoUri: string): Promise<void> {
     return
   }
 
-  readyFromRows(rows, photoUri, 'receipt-scan', RECEIPT_SCAN_PROMPT_VERSION, webLookups)
+  readyFromRows(run, rows, photoUri, 'receipt-scan', RECEIPT_SCAN_PROMPT_VERSION, webLookups)
 }
 
 /**

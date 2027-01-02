@@ -22,7 +22,8 @@ import { ConfidenceChip, ConfidenceReasons } from '../src/components/ConfidenceC
 import { Icon, type IconName } from '../src/components/Icon'
 import { logMeal } from '../src/data/repo'
 import { openPublikLink, usePurchaseLinks } from '../src/inference/publik'
-import { fixScan, lookupOther, retryScan } from '../src/scan/orchestrator'
+import { waitText } from '../src/inference/own-key-copy'
+import { fixScan, leaveScan, lookupOther, retryScan, stopScan } from '../src/scan/orchestrator'
 import {
   answerQuestion,
   applyWebOption,
@@ -37,6 +38,28 @@ import { useTheme } from '../src/theme/ThemeProvider'
 import { KEYBOARD_DONE_ID, KeyboardDoneBar } from '../src/components/KeyboardDone'
 import { MIN_TAP_TARGET, radius, space, tap, tapIcon, type } from '../src/theme/tokens'
 import { RESULT_VALUES_LINE } from '../src/health-sources'
+
+/** From these seconds on, the wait for the AI shows its time, and then the way out. */
+const SHOW_WAIT_S = 5
+const SHOW_STOP_S = 20
+
+/** The time now. It draws the screen again each second while `on`. */
+function useNow(on: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!on) return
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [on])
+  return now
+}
+
+/** "36 s", "4:05" */
+const clock = (s: number): string => (s < 100 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`)
+
+/** The call to the AI gave no answer: it says nothing about the photo. */
+const NO_ANSWER = ['offline', 'timeout-ambiguous', 'error-retryable', 'stopped']
 
 /**
  * The result screen.
@@ -66,6 +89,11 @@ export default function Result() {
   const fault = phase.kind === 'failed' ? `A scan failed (${phase.failureKind ?? 'no kind'})` : ''
   useEffect(() => noteError(fault), [fault])
 
+  useEffect(() => leaveScan, [])
+  const waiting = phase.kind === 'analyzing' ? phase.waiting : undefined
+  const retryAt = phase.kind === 'failed' ? phase.retryAt : undefined
+  const now = useNow(waiting != null || retryAt != null)
+
   if (phase.kind === 'analyzing' || phase.kind === 'captured') {
     const stage = phase.kind === 'analyzing' ? phase.stage : 'preparing'
     const copy =
@@ -74,16 +102,36 @@ export default function Result() {
         : stage === 'identifying'
           ? 'Identifying ingredients…'
           : 'Matching the nutrition database…'
+    const waited = waiting ? Math.max(0, Math.floor((now - waiting.since) / 1000)) : 0
+    const long = waited >= SHOW_STOP_S
     // No photo: "Describe a meal" (the person's words) or a barcode.
     return (
       <View style={[styles.center, { backgroundColor: theme.bg }]}>
         {phase.photoUri ? <Image source={{ uri: phase.photoUri }} style={styles.photo} /> : null}
         <ActivityIndicator color={theme.textMuted} style={{ marginTop: space.xl }} />
         <Text style={[type.heading, { color: theme.text, marginTop: space.md }]}>{copy}</Text>
-        {phase.photoUri ? (
+        {waiting && waited >= SHOW_WAIT_S ? (
+          <Text style={[type.label, { color: theme.textMuted, marginTop: space.sm }]}>
+            Waiting for {waiting.company} · {clock(waited)}
+          </Text>
+        ) : null}
+        {waiting && long ? (
+          <Text style={[type.caption, { color: theme.textMuted, marginTop: space.sm, textAlign: 'center' }]}>
+            This can take up to {waitText(waiting.limitS)}.
+          </Text>
+        ) : phase.photoUri ? (
           <Text style={[type.caption, { color: theme.textMuted, marginTop: space.sm, textAlign: 'center' }]}>
             Your photo is saved — nothing is lost if this fails.
           </Text>
+        ) : null}
+        {long ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={stopScan}
+            style={[styles.secondary, { borderColor: theme.border, marginTop: space.xl }]}
+          >
+            <Text style={[type.bodyStrong, { color: theme.text }]}>Stop</Text>
+          </Pressable>
         ) : null}
         <Pressable accessibilityRole="button" onPress={() => router.back()} style={[tap, { marginTop: space.xl }]}>
           <Text style={[type.body, { color: theme.textMuted }]}>Close</Text>
@@ -96,11 +144,12 @@ export default function Result() {
     // A plan limit (publik 402, weekly or daily limit): plain words, when it
     // resets (in the message), the storefront rule, and Use my own key.
     const limit = phase.failureKind === 'quota-exhausted'
+    const pause = retryAt ? Math.ceil((retryAt - now) / 1000) : 0
     return (
       <View style={[styles.center, { backgroundColor: theme.bg }]}>
         {phase.photoUri ? <Image source={{ uri: phase.photoUri }} style={[styles.photo, { opacity: 0.5 }]} /> : null}
         <Text style={[type.heading, { color: theme.text, marginTop: space.xl, textAlign: 'center' }]}>
-          {limit ? 'Limit reached' : 'Could not read this meal'}
+          {limit ? 'Limit reached' : NO_ANSWER.includes(phase.failureKind ?? '') ? 'The scan did not finish' : 'Could not read this meal'}
         </Text>
         <Text style={[type.caption, { color: theme.textMuted, marginTop: space.sm, textAlign: 'center', lineHeight: 19 }]}>
           {phase.message}
@@ -123,15 +172,23 @@ export default function Result() {
             onPress={() => router.push('/provider-settings' as never)}
             style={[styles.primary, { backgroundColor: theme.text, marginTop: space.xl, paddingHorizontal: space.xl }]}
           >
-            <Text style={[type.bodyStrong, { color: theme.bg }]}>Use my own key</Text>
+            <Text style={[type.bodyStrong, { color: theme.bg }]}>{phase.ownKey ? 'Change the AI model' : 'Use my own key'}</Text>
           </Pressable>
         ) : null}
         {phase.canRetry ? (
           <Pressable
+            accessibilityRole="button"
+            disabled={pause > 0}
             onPress={() => void retryScan()}
-            style={[styles.primary, { backgroundColor: theme.text, marginTop: space.xl, paddingHorizontal: space.xl }]}
+            style={
+              limit
+                ? [styles.secondary, { borderColor: theme.border, marginTop: space.md }]
+                : [styles.primary, { backgroundColor: theme.text, marginTop: space.xl, paddingHorizontal: space.xl }, pause > 0 && { opacity: 0.5 }]
+            }
           >
-            <Text style={[type.bodyStrong, { color: theme.bg }]}>Try again</Text>
+            <Text style={[type.bodyStrong, { color: limit ? theme.text : theme.bg }]}>
+              {pause > 0 ? `Try again in ${clock(pause)}` : 'Try again'}
+            </Text>
           </Pressable>
         ) : null}
         {/* A photo the model could not read: the person can say what it was. */}

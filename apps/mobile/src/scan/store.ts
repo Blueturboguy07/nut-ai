@@ -47,6 +47,8 @@ export type ScanPhase =
       photoUri: string
       /** Which stage, for honest progress copy — never a fake percentage. */
       stage: 'preparing' | 'identifying' | 'matching'
+      /** Set while a call to the AI runs: who answers, since when the app waits, and when it stops. */
+      waiting?: { company: string; since: number; limitS: number }
     }
   | {
       kind: 'ready'
@@ -61,9 +63,13 @@ export type ScanPhase =
       photoUri: string
       message: string
       canRetry: boolean
-      failureKind?: ScanFailureKind | 'no-key'
+      failureKind?: ScanFailureKind | 'no-key' | 'stopped'
       /** One link, when the failure has a next step (publik API's top_up_url). */
       action?: { label: string; url: string }
+      /** The company asks for a pause: "Try again" counts down to this time. */
+      retryAt?: number
+      /** The call went out with the person's own key, not through publik. */
+      ownKey?: boolean
     }
 
 let phase: ScanPhase = { kind: 'idle' }

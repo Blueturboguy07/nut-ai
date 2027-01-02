@@ -50,18 +50,23 @@ export class DeadlineExceeded extends Error {
   }
 }
 
-export function startDeadline(ms: number): Deadline {
+/** `stop`: the person does not wait for this call any more. It ends at once; `timedOut` stays false. */
+export function startDeadline(ms: number, stop?: AbortSignal): Deadline {
   const controller = new AbortController()
   let fired = false
   // The pending `within` calls. The timer ends them itself, so this does not
   // depend on how the platform's AbortSignal delivers its 'abort' event.
   const waiting = new Set<() => void>()
-  const timer = setTimeout(() => {
-    fired = true
-    // First the abort, so expo cancels the native request; then the waits.
+  // First the abort, so expo cancels the native request; then the waits.
+  const end = () => {
     controller.abort()
     Array.from(waiting).forEach((giveUp) => giveUp())
+  }
+  const timer = setTimeout(() => {
+    fired = true
+    end()
   }, ms)
+  stop?.addEventListener('abort', end)
 
   function within<T>(work: PromiseLike<T> | T): Promise<T> {
     return new Promise<T>((resolve, reject) => {
@@ -92,6 +97,9 @@ export function startDeadline(ms: number): Deadline {
       return fired
     },
     within,
-    clear: () => clearTimeout(timer),
+    clear: () => {
+      clearTimeout(timer)
+      stop?.removeEventListener('abort', end)
+    },
   }
 }

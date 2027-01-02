@@ -25,6 +25,16 @@ import {
   TRUNCATED_MESSAGE,
   maybeChargedTimeoutMessage,
 } from '../publik-copy'
+import {
+  COMPANY,
+  NO_CREDIT_MESSAGE,
+  companyFaultMessage,
+  dayLimitMessage,
+  freeKeyNotForModelMessage,
+  ownKeyDroppedMessage,
+  ownKeyTimeoutMessage,
+  waitMessage,
+} from '../own-key-copy'
 import { startDeadline } from '../deadline'
 
 /**
@@ -80,6 +90,8 @@ export interface ScanFailure {
   action?: { label: string; url: string }
   /** `401 key_revoked { reprovision: true }` — the idle sweep; one bounded re-mint is allowed. */
   reprovision?: boolean
+  /** How long the company asks the person to wait before the next request, in seconds (a 429 that says it). */
+  retryAfterS?: number
 }
 
 export interface ScanSuccess {
@@ -112,6 +124,8 @@ export interface ScanRequest {
   timeoutMs?: number
   /** Proxy origin (publik API); absent means the vendor's own host. */
   baseUrl?: string
+  /** Aborted when the person stops the wait. */
+  stop?: AbortSignal
 }
 
 /**
@@ -128,6 +142,15 @@ export interface ScanRequest {
  * OkHttp client, whose connect, read and write timeouts are 0 (none).
  */
 export const SCAN_TIMEOUT_MS = 240_000
+/**
+ * The same with the person's own key: no gateway, and a stop costs nothing
+ * more than the wait. A free Google key answered in 20-35 s, and in 114 s at
+ * most before "low" thinking (GEMINI_THINKING_CONFIG, Dec 2026). After 120 s
+ * no answer comes: a person on a free key waited 240 s and read it as "stuck"
+ * (mail of Jan 2 2027).
+ */
+export const OWN_KEY_SCAN_TIMEOUT_MS = 120_000
+export const scanTimeoutMs = (publik: boolean): number => (publik ? SCAN_TIMEOUT_MS : OWN_KEY_SCAN_TIMEOUT_MS)
 /** Label, receipt, lookup: one small JSON object, but the same tiers. */
 export const VISION_TIMEOUT_MS = 90_000
 
@@ -174,18 +197,52 @@ function failOrTruncated(capped: boolean, res: Response): (e: ScanFailure) => We
  * A timeout is never retryable: the gateway most likely ran the call to the
  * end and charged it.
  */
-function transportFailure(timedOut: boolean, publik: boolean, timeoutMs: number, what: string): ScanFailure {
+function transportFailure(timedOut: boolean, publik: boolean, timeoutMs: number, provider: ProviderId): ScanFailure {
+  const seconds = Math.round(timeoutMs / 1000)
   if (timedOut) {
     return publik
-      ? { kind: 'timeout-ambiguous', message: maybeChargedTimeoutMessage(Math.round(timeoutMs / 1000)), retryable: false }
-      : { kind: 'timeout-ambiguous', message: `${what} timed out. The provider may still have run it, so we will not retry automatically.`, retryable: false }
+      ? { kind: 'timeout-ambiguous', message: maybeChargedTimeoutMessage(seconds), retryable: false }
+      : { kind: 'timeout-ambiguous', message: ownKeyTimeoutMessage(COMPANY[provider], seconds), retryable: false }
   }
   return publik
     ? { kind: 'offline', message: MAYBE_CHARGED_DROPPED_MESSAGE, retryable: true }
-    : { kind: 'offline', message: 'No connection to the provider.', retryable: true }
+    : { kind: 'offline', message: ownKeyDroppedMessage(COMPANY[provider]), retryable: true }
 }
 
-function classify(status: number, body: string): ScanFailure {
+/**
+ * A 429 with the person's own key. The company knows why and for how long:
+ *
+ *   Google     `QuotaFailure` names the limit (`...PerDay...`, `...PerMinute...`, `...-FreeTier`; the
+ *              value "0" is a model that a free key cannot use) and `RetryInfo` the seconds. With the
+ *              limit of the day RetryInfo still says some seconds, and that wait does not help.
+ *   OpenAI     `insufficient_quota` is an account with no credit: no wait helps.
+ *   All        the header `retry-after`.
+ */
+function tooManyRequests(provider: ProviderId, body: string, headers?: Headers): ScanFailure {
+  const company = COMPANY[provider]
+  const busy = { kind: 'error-retryable', retryable: true, httpStatus: 429 } as const
+  const used = { kind: 'quota-exhausted', retryable: false, httpStatus: 429 } as const
+  let error: Record<string, any> = {}
+  try {
+    error = JSON.parse(body)?.error ?? {}
+  } catch {
+    /* not JSON: only the header can say more */
+  }
+  if (error.code === 'insufficient_quota' || error.type === 'insufficient_quota') return { ...used, message: NO_CREDIT_MESSAGE }
+
+  const details: Array<Record<string, any>> = Array.isArray(error.details) ? error.details : []
+  const limits = details.flatMap((d) => (Array.isArray(d?.violations) ? d.violations : [])) as Array<Record<string, any>>
+  const free = limits.some((v) => /free_?tier/i.test(`${v?.quotaId} ${v?.quotaMetric}`))
+  if (free && limits.some((v) => String(v?.quotaValue) === '0')) return { ...used, message: freeKeyNotForModelMessage(company) }
+  if (limits.some((v) => /PerDay/i.test(String(v?.quotaId)))) return { ...used, message: dayLimitMessage(company, free) }
+
+  const said = details.map((d) => d?.retryDelay).find((v) => typeof v === 'string') ?? headers?.get('retry-after') ?? ''
+  const seconds = Math.ceil(Number.parseFloat(said))
+  if (seconds > 0) return { ...busy, message: waitMessage(company, seconds, free), retryAfterS: seconds }
+  return { ...busy, message: waitMessage(company, null, free) }
+}
+
+function classify(provider: ProviderId, status: number, body: string, headers?: Headers): ScanFailure {
   // A publik envelope names its own state and its one link; it runs before
   // the status switch so a 402 keeps the link and a 401 keeps `reprovision`.
   const gateway = classifyGatewayError(status, body)
@@ -199,11 +256,9 @@ function classify(status: number, body: string): ScanFailure {
   if (status === 404) {
     return { kind: 'model-unavailable', message: 'That model is not available on your account.', retryable: false, httpStatus: status }
   }
-  if (status === 429) {
-    return { kind: 'error-retryable', message: 'The provider is rate-limiting. Try again shortly.', retryable: true, httpStatus: status }
-  }
+  if (status === 429) return tooManyRequests(provider, body, headers)
   if (status >= 500) {
-    return { kind: 'error-retryable', message: 'The provider had a server error.', retryable: true, httpStatus: status }
+    return { kind: 'error-retryable', message: companyFaultMessage(COMPANY[provider], status), retryable: true, httpStatus: status }
   }
   if (/refus|safety|policy/i.test(body)) {
     return { kind: 'content-refusal', message: 'The provider declined to analyze this image.', retryable: false, httpStatus: status }
@@ -224,7 +279,7 @@ function classify(status: number, body: string): ScanFailure {
     if (/billing|free tier|quota|credit balance/i.test(body)) {
       return {
         kind: 'quota-exhausted',
-        message: 'Your provider account has no credit or billing for this model. Check billing with your provider, or pick a different model.',
+        message: NO_CREDIT_MESSAGE,
         retryable: false,
         httpStatus: status,
       }
@@ -232,6 +287,10 @@ function classify(status: number, body: string): ScanFailure {
   }
   return { kind: 'error-retryable', message: `Unexpected response (${status}).`, retryable: true, httpStatus: status }
 }
+
+/** Gemini's answer: the text of all its parts, without its thoughts. */
+const geminiText = (j: Record<string, any>): string | null =>
+  (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => (p?.thought ? '' : (p?.text ?? ''))).join('') || null
 
 /** Pull the JSON payload out of each provider's differently-shaped envelope. */
 function extractPayload(provider: ProviderId, json: unknown): { raw: unknown; inputTokens: number; outputTokens: number } | null {
@@ -253,7 +312,8 @@ function extractPayload(provider: ProviderId, json: unknown): { raw: unknown; in
         outputTokens: j.usage?.completion_tokens ?? 0,
       }
     }
-    const text = j.candidates?.[0]?.content?.parts?.[0]?.text
+    // The answer can come in several parts, as in the other calls below.
+    const text = geminiText(j)
     return {
       raw: typeof text === 'string' ? JSON.parse(text) : text,
       inputTokens: j.usageMetadata?.promptTokenCount ?? 0,
@@ -292,8 +352,8 @@ export async function runScan(req: ScanRequest, fetchImpl: typeof fetch = fetch)
         ? buildOpenAIRequest(input, req.credential.value)
         : buildGeminiRequest(input, req.credential.value)
 
-  const timeoutMs = req.timeoutMs ?? SCAN_TIMEOUT_MS
-  const deadline = startDeadline(timeoutMs)
+  const timeoutMs = req.timeoutMs ?? scanTimeoutMs(publik)
+  const deadline = startDeadline(timeoutMs, req.stop)
   const started = Date.now()
 
   try {
@@ -307,7 +367,7 @@ export async function runScan(req: ScanRequest, fetchImpl: typeof fetch = fetch)
     )
 
     const text = await deadline.within(res.text())
-    if (!res.ok) return { ok: false, error: classify(res.status, text) }
+    if (!res.ok) return { ok: false, error: classify(req.provider, res.status, text, res.headers) }
 
     let json: unknown
     try {
@@ -347,7 +407,7 @@ export async function runScan(req: ScanRequest, fetchImpl: typeof fetch = fetch)
     // A timeout MAY have been billed. Never auto-retry — no provider offers
     // an idempotency key here, so a retry can double-charge for one photo. The
     // user is told, and chooses.
-    return { ok: false, error: transportFailure(deadline.timedOut, publik, timeoutMs, 'The request') }
+    return { ok: false, error: transportFailure(deadline.timedOut, publik, timeoutMs, req.provider) }
   } finally {
     deadline.clear()
   }
@@ -383,12 +443,12 @@ export async function runScanWithFallback(
  */
 export async function runLabelScan(
   provider: ProviderId,
-  input: { model: string; imageBase64: string; baseUrl?: string },
+  input: { model: string; imageBase64: string; baseUrl?: string; stop?: AbortSignal },
   credential: Credential,
   fetchImpl: typeof fetch = fetch,
   timeoutMs = VISION_TIMEOUT_MS,
 ): Promise<WebLookupOutcome> {
-  return postVisionJson(provider, buildLabelScanRequest(provider, input, credential), fetchImpl, timeoutMs)
+  return postVisionJson(provider, buildLabelScanRequest(provider, input, credential), fetchImpl, timeoutMs, input.stop)
 }
 
 /**
@@ -418,12 +478,12 @@ export async function runExerciseEstimate(
 /** Receipt transcription: same transport, different instruction and validator. */
 export async function runReceiptScan(
   provider: ProviderId,
-  input: { model: string; imageBase64: string; baseUrl?: string },
+  input: { model: string; imageBase64: string; baseUrl?: string; stop?: AbortSignal },
   credential: Credential,
   fetchImpl: typeof fetch = fetch,
   timeoutMs = VISION_TIMEOUT_MS,
 ): Promise<WebLookupOutcome> {
-  return postVisionJson(provider, buildReceiptScanRequest(provider, input, credential), fetchImpl, timeoutMs)
+  return postVisionJson(provider, buildReceiptScanRequest(provider, input, credential), fetchImpl, timeoutMs, input.stop)
 }
 
 async function postVisionJson(
@@ -431,8 +491,9 @@ async function postVisionJson(
   built: { url: string; headers: Record<string, string>; body: unknown },
   fetchImpl: typeof fetch,
   timeoutMs: number,
+  stop?: AbortSignal,
 ): Promise<WebLookupOutcome> {
-  const deadline = startDeadline(timeoutMs)
+  const deadline = startDeadline(timeoutMs, stop)
   try {
     const res = await deadline.within(
       fetchImpl(built.url, {
@@ -443,7 +504,7 @@ async function postVisionJson(
       }),
     )
     const text = await deadline.within(res.text())
-    if (!res.ok) return { ok: false, error: classify(res.status, text) }
+    if (!res.ok) return { ok: false, error: classify(provider, res.status, text, res.headers) }
     const m = metered(res)
 
     let j: Record<string, any>
@@ -466,7 +527,7 @@ async function postVisionJson(
     } else if (provider === 'openai') {
       out = j.choices?.[0]?.message?.content ?? null
     } else {
-      out = (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p?.text ?? '').join('') || null
+      out = geminiText(j)
     }
     if (!out) return fail({ kind: 'schema-violation', message: 'The provider returned no text.', retryable: false })
 
@@ -483,7 +544,7 @@ async function postVisionJson(
       return fail({ kind: 'schema-violation', message: 'The response JSON did not parse.', retryable: false })
     }
   } catch {
-    return { ok: false, error: transportFailure(deadline.timedOut, isPublikUrl(built.url), timeoutMs, 'The scan') }
+    return { ok: false, error: transportFailure(deadline.timedOut, isPublikUrl(built.url), timeoutMs, provider) }
   } finally {
     deadline.clear()
   }
@@ -534,7 +595,7 @@ export async function runWebLookup(
       }),
     )
     const text = await deadline.within(res.text())
-    if (!res.ok) return { ok: false, error: classify(res.status, text) }
+    if (!res.ok) return { ok: false, error: classify(provider, res.status, text, res.headers) }
     const m = metered(res)
 
     let j: Record<string, any>
@@ -558,7 +619,7 @@ export async function runWebLookup(
       const msg = (j.output ?? []).find((o: any) => o?.type === 'message')
       out = j.choices?.[0]?.message?.content ?? msg?.content?.map((c: any) => c?.text ?? '').join('') ?? j.output_text ?? null
     } else {
-      out = (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p?.text ?? '').join('') || null
+      out = geminiText(j)
     }
     if (!out) return fail({ kind: 'schema-violation', message: 'The provider returned no text.', retryable: false })
 
@@ -575,7 +636,7 @@ export async function runWebLookup(
       return fail({ kind: 'schema-violation', message: 'The response JSON did not parse.', retryable: false })
     }
   } catch {
-    return { ok: false, error: transportFailure(deadline.timedOut, input.baseUrl != null, timeoutMs, 'The lookup') }
+    return { ok: false, error: transportFailure(deadline.timedOut, input.baseUrl != null, timeoutMs, provider) }
   } finally {
     deadline.clear()
   }

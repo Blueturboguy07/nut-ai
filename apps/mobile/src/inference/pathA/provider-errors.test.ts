@@ -291,3 +291,73 @@ describe('existing HTTP status mappings remain unchanged', () => {
     })
   }
 })
+
+/** What Google answers when a free key made too many requests (the shape of its documents). */
+const googleLimit = (quotaId: string, quotaValue: string, retryDelay: string | null) =>
+  JSON.stringify({
+    error: {
+      code: 429,
+      status: 'RESOURCE_EXHAUSTED',
+      message: 'You exceeded your current quota, please check your plan and billing details.',
+      details: [
+        { '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaMetric: 'generativelanguage.googleapis.com/generate_content_free_tier_requests', quotaId, quotaValue }] },
+        ...(retryDelay ? [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay }] : []),
+      ],
+    },
+  })
+
+describe('too many requests (429) with the own key: whose side, how long, what to do', () => {
+  const failure = async (provider: 'google' | 'anthropic' | 'openai', body: string, headers?: Record<string, string>, status = 429) => {
+    const r = await runScan(REQ(provider), scripted([{ status, body, ...(headers ? { headers } : {}) }]).impl)
+    if (r.ok) throw new Error('the scan must fail')
+    return r.error
+  }
+
+  it('a free Google key that has to wait says the seconds of Google', async () => {
+    expect(await failure('google', googleLimit('GenerateRequestsPerMinutePerProjectPerModel-FreeTier', '15', '36.5s'))).toMatchObject({
+      kind: 'error-retryable',
+      retryable: true,
+      retryAfterS: 37,
+      message: 'Your free Google key has to wait 37 seconds. Google allows only some requests a minute.',
+    })
+  })
+
+  it('the limit of the day is not a wait of seconds, whatever RetryInfo says', async () => {
+    const e = await failure('google', googleLimit('GenerateRequestsPerDayPerProjectPerModel-FreeTier', '500', '41s'))
+    expect(e).toMatchObject({ kind: 'quota-exhausted', retryable: false })
+    expect(e.retryAfterS).toBeUndefined()
+    expect(e.message).toBe(
+      'Your free Google key used all its requests of today for this model. Google starts again at midnight in California. Until then, choose another model in Profile → AI provider.',
+    )
+  })
+
+  it('a model that a free key cannot use', async () => {
+    const e = await failure('google', googleLimit('GenerateRequestsPerDayPerProjectPerModel-FreeTier', '0', '41s'))
+    expect(e.message).toBe('Google does not give this model to a free key. Please choose another model in Profile → AI provider.')
+  })
+
+  it('OpenAI and Anthropic say it in a header; an OpenAI account with no credit has nothing to wait for', async () => {
+    expect(await failure('openai', '{"error":{"type":"requests","code":"rate_limit_exceeded"}}', { 'retry-after': '20' })).toMatchObject({ retryAfterS: 20 })
+    expect(await failure('anthropic', '{"type":"error","error":{"type":"rate_limit_error"}}', { 'retry-after': '150' })).toMatchObject({
+      retryAfterS: 150,
+      message: 'Your Anthropic key has to wait 3 minutes. Anthropic allows only some requests a minute.',
+    })
+    expect(await failure('openai', '{"error":{"type":"insufficient_quota","code":"insufficient_quota"}}')).toMatchObject({ kind: 'quota-exhausted' })
+  })
+
+  it('no number and no JSON: a minute, and no countdown', async () => {
+    const e = await failure('google', '<html>Too Many Requests</html>')
+    expect(e).toMatchObject({ retryable: true, message: 'Your Google key has to wait a minute. Google allows only some requests a minute.' })
+    expect(e.retryAfterS).toBeUndefined()
+  })
+
+  it('a busy or broken company is not the phone and not the key', async () => {
+    expect((await failure('google', '{}', undefined, 503)).message).toContain('Google has too many requests from everybody right now. It is not your phone and not your key.')
+    expect((await failure('openai', '{}', undefined, 500)).message).toContain('OpenAI had a fault on its side (500).')
+  })
+})
+
+it('reads an answer of Google that comes in several parts, without its thoughts', async () => {
+  const body = JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Let me look', thought: true }, { text: '{"is_' }, { text: 'food":true}' }] } }] })
+  expect(await runScan(REQ('google'), scripted([{ status: 200, body }]).impl)).toMatchObject({ ok: true, value: { raw: { is_food: true } } })
+})
