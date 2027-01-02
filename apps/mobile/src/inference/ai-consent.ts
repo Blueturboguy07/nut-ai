@@ -14,7 +14,12 @@ import { consentGiven, recordConsent } from '../data/repo'
 
 export type AiDestination = ProviderId | 'publik'
 
-export const AI_CONSENT_VERSION = '1'
+/**
+ * '2' (0.1.16): the question also names where the person eats (src/eats-in.ts).
+ * A person who agreed to '1' agreed to photos and typed words only, so the app
+ * asks that person one more time.
+ */
+export const AI_CONSENT_VERSION = '2'
 const keyOf = (d: AiDestination) => `ai.share.${d}`
 
 const NAME: Record<AiDestination, string> = { publik: 'publik', anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google' }
@@ -50,7 +55,7 @@ export function aiConsentCopy(
       : `${name}, with your own key.`
   return {
     title: `Send meal photos to ${name}?`,
-    body: `To estimate calories, ${appName} sends your meal photos and the food and workout descriptions you type to ${where} Your food log stays on this phone. Nothing goes to ${name} until you agree. You can change the AI provider in Profile → AI provider.`,
+    body: `To estimate calories, ${appName} sends your meal photos, the food and workout descriptions you type, and the place where you eat (the region of your phone, or what you write in Profile) to ${where} Your food log stays on this phone. Nothing goes to ${name} until you agree. You can change the AI provider in Profile → AI provider.`,
     agree: 'I agree',
     decline: 'Not now',
   }
@@ -66,7 +71,7 @@ export function setAiConsentPrompter(p: Prompter | null): void {
 
 export async function hasAiConsent(d: AiDestination): Promise<boolean> {
   try {
-    return await consentGiven(keyOf(d))
+    return await consentGiven(keyOf(d), AI_CONSENT_VERSION)
   } catch {
     return false
   }

@@ -35,6 +35,7 @@ vi.mock('react', async (original) => ({
 }))
 vi.mock('react-native', () => ({
   Alert: { alert: () => undefined },
+  Keyboard: { addListener: () => ({ remove: () => undefined }) },
   Linking: {},
   Modal: 'Modal',
   Platform: { OS: 'ios' },
@@ -64,6 +65,7 @@ vi.mock('./publik-report', () => ({ BugButton: () => null, noteError: () => unde
 vi.mock('./publik-update', () => ({ UpdateCard: () => null, UpdateSwitch: () => null, useUpdates: () => ({ offered: false }) }))
 vi.mock('./theme/ThemeProvider', () => ({ useTheme: () => new Proxy({}, { get: () => '#000' }) }))
 vi.mock('./data/backup', () => ({}))
+vi.mock('../modules/publik-launch', () => ({ regionName: () => 'Indonesia' }))
 vi.mock('./health/build', () => ({ HEALTHKIT_IN_BUILD: false }))
 vi.mock('./health/healthkit', () => ({}))
 vi.mock('./inference/credentials', () => ({ clearCredential: async () => undefined, loadCredential: async () => null, maskCredential: () => '' }))

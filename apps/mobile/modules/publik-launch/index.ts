@@ -31,6 +31,8 @@ interface PublikLaunchNative {
   isSimulator?(): boolean
   /** false: this phone uses pounds and feet (its region, or its setting for the measurement system). */
   usesMetric?(): boolean
+  /** The country of the phone's region setting, in English ("Indonesia"). No location is read. */
+  regionName?(): string | null
   /** One line in the system log (NSLog, logcat), in every build. */
   logLine?(line: string): void
 }
@@ -80,6 +82,16 @@ export function usesMetric(): boolean | null {
   try {
     const v = native?.usesMetric?.()
     return typeof v === 'boolean' ? v : null
+  } catch {
+    return null
+  }
+}
+
+/** The country of the phone's region setting, in English. null when it cannot be read (no module: Expo Go, unit tests). */
+export function regionName(): string | null {
+  try {
+    const v = native?.regionName?.()
+    return typeof v === 'string' && v.trim() ? v.trim() : null
   } catch {
     return null
   }

@@ -439,7 +439,7 @@ describe('a billed call never fails silently', () => {
     }
   })
 
-  it('a failed connection on publik names both cases — offline (no charge) and dropped (maybe charged); a vendor key keeps "No connection"', async () => {
+  it('a failed connection on publik names both cases — offline (no charge) and dropped (maybe charged); a vendor key names its company', async () => {
     // RN fetch rejects with this same TypeError in airplane mode (nothing
     // sent) and when the socket dies mid-call (maybe billed), so the copy may
     // not claim a charge outright.
@@ -455,7 +455,7 @@ describe('a billed call never fails silently', () => {
       expect(onPublik.error.action).toBeUndefined()
     }
     const onVendor = await runScan(SCAN_REQ(), dead)
-    expect(!onVendor.ok && onVendor.error.message).toBe('No connection to the provider.')
+    expect(!onVendor.ok && onVendor.error.message).toBe('No answer came back from Anthropic. Check the internet connection of this phone, then try again.')
     expect(!onVendor.ok && onVendor.error.action).toBeUndefined()
   })
 

@@ -8,6 +8,7 @@ import {
   runReceiptScan,
   runScanWithFallback,
   runWebLookup,
+  OWN_KEY_SCAN_TIMEOUT_MS,
   SCAN_TIMEOUT_MS,
   VISION_TIMEOUT_MS,
 } from './pathA/client'
@@ -217,18 +218,18 @@ describe('a meal scan on a phone that waits too long', () => {
 
   it.each(PLATFORMS)('%s: a vendor key whose answer is still being read gets its own timeout sentence', async (platform) => {
     const { impl } = bodyStalls(platform)
-    const r = await settlesAtDeadline(runScanWithFallback({ ...SCAN, baseUrl: undefined, model: 'gpt-5-mini' }, impl), SCAN_TIMEOUT_MS)
+    const r = await settlesAtDeadline(runScanWithFallback({ ...SCAN, baseUrl: undefined, model: 'gpt-5-mini' }, impl), OWN_KEY_SCAN_TIMEOUT_MS)
     expect(!r.ok && r.error.kind).toBe('timeout-ambiguous')
-    expect(!r.ok && r.error.message).toBe('The request timed out. The provider may still have run it, so we will not retry automatically.')
+    expect(!r.ok && r.error.message).toBe('OpenAI did not answer in 120 seconds, so the app stopped waiting. Try again, or choose another model in Profile → AI provider. OpenAI may still count this request.')
   })
 
   it('a vendor key gets the same kind, with its own sentence', async () => {
     const { impl } = hangsUntilAborted()
     const pending = runScanWithFallback({ ...SCAN, baseUrl: undefined, model: 'gpt-5-mini' }, impl)
-    await vi.advanceTimersByTimeAsync(SCAN_TIMEOUT_MS)
+    await vi.advanceTimersByTimeAsync(OWN_KEY_SCAN_TIMEOUT_MS)
     const r = await pending
     expect(!r.ok && r.error.kind).toBe('timeout-ambiguous')
-    expect(!r.ok && r.error.message).toBe('The request timed out. The provider may still have run it, so we will not retry automatically.')
+    expect(!r.ok && r.error.message).toBe('OpenAI did not answer in 120 seconds, so the app stopped waiting. Try again, or choose another model in Profile → AI provider. OpenAI may still count this request.')
   })
 
   it('the same FetchError before the deadline is a dropped connection: offline and retryable', async () => {
