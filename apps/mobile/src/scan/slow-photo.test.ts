@@ -31,6 +31,7 @@ vi.mock('../db/expo-adapter', () => ({
     return db
   },
 }))
+vi.mock('../eats-in', () => ({ whereYouEat: async () => 'Indonesia' }))
 vi.mock('../inference/publik', () => ({ connectPublik: async () => ({ ok: false }), notePublikWallet: async () => undefined, publikAvailable: () => true }))
 vi.mock('../inference/resolve', () => ({
   baseUrlOf: () => (phone.metered ? { baseUrl: 'https://publikhq.com/api/v1' } : {}),
@@ -215,11 +216,13 @@ it('"Try again" after a label reads the label again, not a meal', async () => {
   expect(asked[1]!.text).toContain('nutrition facts label')
 })
 
-it('sends a meal as 768 x 1024 and a label as 1024 x 1365', async () => {
+it('sends a meal as 768 x 1024 and a label as 1024 x 1365, with the place for a meal only', async () => {
   google({ status: 503 })
   void startScan('a.jpg')
   await seconds(1)
   void startLabelScan('label.jpg')
   await seconds(1)
   expect(phone.sizes).toEqual([{ width: 768, height: 1024 }, { width: 1024, height: 1365 }])
+  expect(asked[0]!.text).toContain('Where this user eats: "Indonesia"')
+  expect(asked[1]!.text).not.toContain('Indonesia')
 })

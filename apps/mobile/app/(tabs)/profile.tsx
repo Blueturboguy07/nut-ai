@@ -1,16 +1,17 @@
 import Constants from 'expo-constants'
 import { router, useFocusEffect } from 'expo-router'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Linking } from 'react-native'
-import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
+import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import type { ProviderId } from '@nutai/prompt'
+import { MAX_EATS_IN_CHARS, type ProviderId } from '@nutai/prompt'
 import { HEALTHKIT_IN_BUILD } from '../../src/health/build'
 import { availability, requestPermissions } from '../../src/health/healthkit'
 import { exportAndShareBackup, finishRestore, importBackup, pickBackupFile } from '../../src/data/backup'
 import { currentGoal, putUnitSystem, resetEverything, setting, unitSystem, type CurrentGoal } from '../../src/data/repo'
 import { loadCredential, maskCredential } from '../../src/inference/credentials'
 import { PUBLIK_GATE_MODE } from '../../src/build-flags'
+import { putWhereYouEat, whereYouEat } from '../../src/eats-in'
 import {
   countAppUse,
   deletePublikAccount,
@@ -32,6 +33,7 @@ import { PROVIDER_NAME } from '../../src/components/CredentialForm'
 import { PlanUseBar } from '../../src/components/PublikDisclosure'
 import { Segmented } from '../../src/components/onboarding/Controls'
 import { StatusBarScrim } from '../../src/components/StatusBarScrim'
+import { useKeyboardInset } from '../../src/components/useKeyboardInset'
 import { supportUrl } from '../../src/support'
 import { CANCEL_PLAN_NOTE, CANCEL_PLAN_URL, cancelPlanStep, NO_PLAN_BODY, NO_PLAN_TITLE } from '../../src/cancel-plan'
 import { SourcesLink } from '../../src/components/SourcesLink'
@@ -39,7 +41,7 @@ import { Icon } from '../../src/components/Icon'
 import { BugButton } from '../../src/publik-report'
 import { UpdateCard, UpdateSwitch, useUpdates } from '../../src/publik-update'
 import { useTheme } from '../../src/theme/ThemeProvider'
-import { radius, space, tap, type } from '../../src/theme/tokens'
+import { MIN_TAP_TARGET, radius, space, tap, type } from '../../src/theme/tokens'
 import type { UnitSystem } from '../../src/units'
 
 /**
@@ -75,6 +77,7 @@ export default function Profile() {
   const [healthBusy, setHealthBusy] = useState(false)
   const [diet, setDiet] = useState('')
   const [units, setUnits] = useState<UnitSystem | null>(null)
+  const [place, setPlace] = useState('')
   const [providerLabel, setProviderLabel] = useState('—')
   // The publik plan under the AI provider row; null: not publik, or not linked.
   const [plan, setPlan] = useState<{ line: string; status: PlanStatus | null } | null>(null)
@@ -84,22 +87,28 @@ export default function Profile() {
   const [accountBusy, setAccountBusy] = useState(false)
   const [round, setRound] = useState(0)
   const updates = useUpdates()
+  // The keys of the phone cover the lower half of the page, where "Where you eat" stands.
+  const keyboard = useKeyboardInset()
+  const scroll = useRef<ScrollView>(null)
+  const aiSectionY = useRef(0)
 
   useFocusEffect(
     useCallback(() => {
       let alive = true
       void (async () => {
-        const [g, avail, d, p, u] = await Promise.all([
+        const [g, avail, d, p, u, eats] = await Promise.all([
           currentGoal(),
           HEALTHKIT_IN_BUILD ? availability() : Promise.resolve('unavailable' as const),
           setting('diet.style', 'balanced'),
           setting('provider'),
           unitSystem(),
+          whereYouEat(),
         ])
         if (!alive) return
         setGoal(g)
         setDiet(d)
         setUnits(u)
+        setPlace(eats)
         const [inNow, counting] = await Promise.all([
           publikSignedIn().catch(() => false),
           countAppUse().catch(() => true),
@@ -336,8 +345,9 @@ export default function Profile() {
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <ScrollView
+        ref={scroll}
         style={{ backgroundColor: theme.bg }}
-        contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.lg, paddingBottom: 150 }}
+        contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.lg, paddingBottom: 150 + keyboard }}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.titleRow}>
@@ -349,7 +359,8 @@ export default function Profile() {
           <Text style={[type.bodyStrong, { color: theme.text }]}>Your food log stays on this phone</Text>
           <Text style={[type.caption, { color: theme.textMuted, marginTop: space.xs, lineHeight: 19 }]}>
             Meals, weights and goals are stored only on this device, and we keep no copy. A meal photo
-            or a meal description goes to the AI provider you choose, so that it can estimate the food.
+            or a meal description goes to the AI provider you choose, with the place where you eat, so
+            that it can estimate the food.
           </Text>
         </View>
 
@@ -390,6 +401,7 @@ export default function Profile() {
           />
         </Section>
 
+        <View onLayout={(e) => { aiSectionY.current = e.nativeEvent.layout.y }}>
         <Section title="AI provider">
           <Row label="Provider & key" value={providerLabel} onPress={() => router.push('/provider-settings' as never)} />
           {plan ? (
@@ -398,7 +410,29 @@ export default function Profile() {
               <PlanUseBar status={plan.status} />
             </View>
           ) : null}
+          <View style={[styles.row, { borderBottomColor: theme.border, paddingVertical: space.sm }]}>
+            <Text style={[type.body, { color: theme.text }]}>Where you eat</Text>
+            <TextInput
+              accessibilityLabel="Where you eat"
+              placeholder="Country or city"
+              placeholderTextColor={theme.textFaint}
+              maxLength={MAX_EATS_IN_CHARS}
+              returnKeyType="done"
+              value={place}
+              onFocus={() => scroll.current?.scrollTo({ y: aiSectionY.current })}
+              onChangeText={(t) => {
+                setPlace(t)
+                void putWhereYouEat(t)
+              }}
+              style={[type.body, styles.place, { color: theme.text }]}
+            />
+          </View>
+          <Text style={[type.caption, { color: theme.textFaint, padding: space.lg, paddingTop: space.sm, lineHeight: 18 }]}>
+            The AI thinks of the food there first. It gets this line with each photo and meal
+            description. Empty the line to send nothing.
+          </Text>
         </Section>
+        </View>
 
         <Section title="publik account">
           {optional && !signedIn ? (
@@ -603,4 +637,5 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     minHeight: 56,
   },
+  place: { flex: 1, marginLeft: space.lg, textAlign: 'right', minHeight: MIN_TAP_TARGET },
 })

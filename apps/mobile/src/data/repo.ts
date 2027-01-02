@@ -185,11 +185,11 @@ export async function recordConsent(key: string, detail: string): Promise<void> 
   await h.run('INSERT OR REPLACE INTO consents (key, granted, granted_at, detail) VALUES (?, 1, ?, ?)', [key, Date.now(), detail])
 }
 
-/** True when the user gave this consent. */
-export async function consentGiven(key: string): Promise<boolean> {
+/** True when the user gave this consent. `version`: to this text, not to another one. */
+export async function consentGiven(key: string, version?: string): Promise<boolean> {
   const h = await db()
-  const row = await h.get<{ granted: number }>('SELECT granted FROM consents WHERE key = ?', [key])
-  return row?.granted === 1
+  const row = await h.get<{ granted: number; detail: string | null }>('SELECT granted, detail FROM consents WHERE key = ?', [key])
+  return row?.granted === 1 && (version == null || row.detail === version)
 }
 
 /** The birth year from onboarding, or null (not asked yet, or no profile). */

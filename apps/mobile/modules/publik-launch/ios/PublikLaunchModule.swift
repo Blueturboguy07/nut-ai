@@ -68,6 +68,13 @@ public class PublikLaunchModule: Module {
       return Locale.autoupdatingCurrent.usesMetricSystem
     }
 
+    // Every build: the country of the region setting (Settings, General, Language & Region),
+    // in English like the app. No location is read.
+    Function("regionName") { () -> String? in
+      guard let code = Locale.autoupdatingCurrent.regionCode else { return nil }
+      return Locale(identifier: "en_US").localizedString(forRegionCode: code)
+    }
+
     // Every build: one line in the system log (the purchase-link rule at start;
     // CI reads it from the App Store build on a simulator). Never a secret.
     Function("logLine") { (line: String) in

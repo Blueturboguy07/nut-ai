@@ -1,6 +1,7 @@
 package expo.modules.publiklaunch
 
 import android.icu.util.LocaleData
+import android.icu.util.TimeZone
 import android.icu.util.ULocale
 import android.os.Build
 import android.os.Process
@@ -56,6 +57,15 @@ class PublikLaunchModule : Module() {
       val locale = Locale.getDefault()
       if (Build.VERSION.SDK_INT >= 28) LocaleData.getMeasurementSystem(ULocale.forLocale(locale)) != LocaleData.MeasurementSystem.US
       else locale.country !in setOf("US", "LR")
+    }
+
+    // Every build: the country of the phone, in English like the app. No location is read.
+    // Android has no region apart from the language, and a phone in "English (United States)"
+    // is used in every country: then the country of its time zone counts.
+    Function("regionName") {
+      val zone = runCatching { TimeZone.getRegion(TimeZone.getDefault().id) }.getOrNull().orEmpty()
+      val code = Locale.getDefault().country.let { if (it == "US" && zone.length == 2) zone else it }
+      if (code.length == 2) Locale("", code).getDisplayCountry(Locale.ENGLISH) else null
     }
 
     // Every build: one line in logcat (tag "publik"). Never a secret.

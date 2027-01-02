@@ -12,6 +12,7 @@ import type { PersonalPriors } from '@nutai/gram-engine'
 import {
   anthropicWireSchema,
   describedMealBlock,
+  eatsInBlock,
   geminiWireSchema,
   openAiWireSchema,
   LABEL_SCAN_PROMPT_VERSION,
@@ -22,6 +23,7 @@ import {
 import { recomputeAfterEdit, runPipeline, validatePayload, type ScanResult } from '@nutai/pipeline'
 import { openNutritionDb } from '../db/expo-adapter'
 import { loadFoodDb } from '../db/portions'
+import { whereYouEat } from '../eats-in'
 import { startDeadline } from '../inference/deadline'
 import { COMPANY, stoppedMessage } from '../inference/own-key-copy'
 import { runLabelScan, runReceiptScan, runScanWithFallback, runWebLookup, scanTimeoutMs, VISION_TIMEOUT_MS, type ScanFailure } from '../inference/pathA/client'
@@ -307,6 +309,7 @@ async function analyze(run: Run, source: MealSource, opts: AnalyzeOpts = {}): Pr
   const spentMs = Date.now() - since
   run.show({ kind: 'analyzing', photoUri, stage: 'identifying', waiting: { ...waitFor(r, limitMs), since } })
   const context = [
+    eatsInBlock(await whereYouEat().catch(() => '')),
     source.kind === 'text' ? describedMealBlock(source.description) : '',
     opts.fixBlock ?? '',
     opts.strict ? STRICT_FORMAT_BLOCK : '',
