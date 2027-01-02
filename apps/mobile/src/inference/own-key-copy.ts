@@ -25,9 +25,9 @@ export const companyFaultMessage = (company: string, status: number): string =>
     ? `${company} has too many requests from everybody right now. It is not your phone and not your key. Wait a moment, then try again.`
     : `${company} had a fault on its side (${status}). It is not your phone and not your key. Wait a moment, then try again.`
 
-/** "37 seconds", "2 minutes" */
+/** "37 seconds", "2 minutes", "8 hours" */
 export const waitText = (seconds: number): string =>
-  seconds < 100 ? `${seconds} second${seconds === 1 ? '' : 's'}` : `${Math.ceil(seconds / 60)} minutes`
+  seconds < 100 ? `${seconds} second${seconds === 1 ? '' : 's'}` : seconds <= 5400 ? `${Math.ceil(seconds / 60)} minutes` : `${Math.ceil(seconds / 3600)} hours`
 
 const yourKey = (company: string, free: boolean): string => `Your ${free ? 'free ' : ''}${company} key`
 
@@ -35,6 +35,11 @@ export function waitMessage(company: string, seconds: number | null, free: boole
   const wait = seconds == null ? 'a minute' : waitText(seconds)
   return `${yourKey(company, free)} has to wait ${wait}. ${company} allows only some requests a minute.`
 }
+
+/** Longer than this is not the limit of a minute, and nobody waits for it in front of the phone. */
+export const LONG_WAIT_S = 600
+export const longWaitMessage = (company: string, seconds: number): string =>
+  `Your ${company} key has to wait ${waitText(seconds)} for this model. Until then, ${OTHER_MODEL}.`
 
 /** Google starts the count of a day at midnight Pacific time. The limit is for each model. */
 export function dayLimitMessage(company: string, free: boolean): string {

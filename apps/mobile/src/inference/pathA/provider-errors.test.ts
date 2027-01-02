@@ -355,6 +355,16 @@ describe('too many requests (429) with the own key: whose side, how long, what t
     expect((await failure('google', '{}', undefined, 503)).message).toContain('Google has too many requests from everybody right now. It is not your phone and not your key.')
     expect((await failure('openai', '{}', undefined, 500)).message).toContain('OpenAI had a fault on its side (500).')
   })
+
+  it('a wait of hours is not a limit of a minute: no countdown of 480 minutes, and the way to another model', async () => {
+    const e = await failure('openai', '{"error":{"type":"requests","code":"rate_limit_exceeded"}}', { 'retry-after': '28800' })
+    expect(e).toMatchObject({
+      kind: 'quota-exhausted',
+      retryable: false,
+      message: 'Your OpenAI key has to wait 8 hours for this model. Until then, choose another model in Profile → AI provider.',
+    })
+    expect(e.retryAfterS).toBeUndefined()
+  })
 })
 
 describe('the same faults on the publik plan', () => {

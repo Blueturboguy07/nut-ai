@@ -28,10 +28,12 @@ import {
 } from '../publik-copy'
 import {
   COMPANY,
+  LONG_WAIT_S,
   NO_CREDIT_MESSAGE,
   companyFaultMessage,
   dayLimitMessage,
   freeKeyNotForModelMessage,
+  longWaitMessage,
   ownKeyDroppedMessage,
   ownKeyTimeoutMessage,
   waitMessage,
@@ -239,6 +241,7 @@ function tooManyRequests(provider: ProviderId, body: string, headers?: Headers):
 
   const said = details.map((d) => d?.retryDelay).find((v) => typeof v === 'string') ?? headers?.get('retry-after') ?? ''
   const seconds = Math.ceil(Number.parseFloat(said))
+  if (seconds > LONG_WAIT_S) return { ...used, message: longWaitMessage(company, seconds) }
   if (seconds > 0) return { ...busy, message: waitMessage(company, seconds, free), retryAfterS: seconds }
   return { ...busy, message: waitMessage(company, null, free) }
 }
