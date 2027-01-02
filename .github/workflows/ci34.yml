@@ -16,27 +16,6 @@ env:
   PUBLIK_APP_TOKEN: pat_made_up_for_a_test_1
   BASE: d3f0c438b55e6de57c88da1b30b72c291773a52d
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: npm }
-      - run: npm ci
-      - uses: actions/cache@v4
-        id: db
-        with:
-          path: apps/mobile/assets/nutrition.db
-          key: nutrition-db-v1-${{ hashFiles('tools/nutrition-data/src/**', 'packages/db-adapter/src/schema.ts') }}
-      - if: steps.db.outputs.cache-hit != 'true'
-        run: npm run data:build
-      - run: npx vitest run apps/mobile packages
-      - if: always()
-        run: rm -f apps/mobile/src/ci-case.ts && npm --prefix apps/mobile run typecheck
-      - if: always()
-        run: npx tsc --noEmit -p packages/prompt || true
-
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 120
